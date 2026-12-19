@@ -49,9 +49,9 @@ const PIP_POSITIONS: Readonly<Record<number, readonly [number, number][]>> = {
   ],
 };
 
-type DieMotion = 'rolling' | 'landing' | 'still';
+export type DieMotion = 'rolling' | 'landing' | 'still';
 
-function DieFace({
+export function DieFace({
   value,
   motion,
   accent,

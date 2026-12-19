@@ -472,6 +472,16 @@ export const es = {
     maneuverCard: (title: Value, a: Value) => `Carta de Maniobra ${title}${a}`,
     costOf: (title: Value) => `Coste de ${title}`,
   },
+  stage: {
+    close: 'Cerrar',
+    rolls: (name: Value) => `${name} tira los dados…`,
+    rolled: (name: Value) => `Tirada de ${name}`,
+    seven: '¡Siete! El corsario zarpa',
+    youBought: 'Has comprado',
+    bought: (name: Value) => `${name} ha comprado una maniobra`,
+    youStole: (res: Value, name: Value) => `Has robado 1 ${res} a ${name}`,
+    stoleFromYou: (name: Value, res: Value) => `${name} te ha robado 1 ${res}`,
+  },
   cardsPanel: {
     title: 'Cartas y Maniobras',
     maneuvers: 'Maniobras',

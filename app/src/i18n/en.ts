@@ -515,6 +515,16 @@ export const en: Dictionary = {
     maneuverCard: (title: Value, a: Value) => `Maneuver Card ${title}${a}`,
     costOf: (title: Value) => `Cost of ${title}`,
   },
+  stage: {
+    close: 'Close',
+    rolls: (name: Value) => `${name} rolls the dice…`,
+    rolled: (name: Value) => `${name}’s roll`,
+    seven: 'Seven! The corsair sets sail',
+    youBought: 'You bought',
+    bought: (name: Value) => `${name} bought a maneuver`,
+    youStole: (res: Value, name: Value) => `You stole 1 ${res} from ${name}`,
+    stoleFromYou: (name: Value, res: Value) => `${name} stole 1 ${res} from you`,
+  },
   cardsPanel: {
     title: 'Cards and Maneuvers',
     maneuvers: 'Maneuvers',

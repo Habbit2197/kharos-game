@@ -78,6 +78,8 @@ export const SETTLEMENT_COST: ResourceCost = {
   wheat: 1,
 };
 export const CITY_COST: ResourceCost = { wheat: 2, ore: 3 };
+/** Log line of a maneuver purchase; clients look for it to show the card. */
+export const BOUGHT_MANEUVER_LOG = 'Adquirió una Carta de Maniobra.';
 export const MANEUVER_COST: ResourceCost = {
   sheep: 1,
   wheat: 1,
@@ -2409,7 +2411,7 @@ export function buyManeuverCard(state: GameState): GameState {
     },
   }));
 
-  const logUpdate = appendLog(state, active, 'Adquirió una Carta de Maniobra.');
+  const logUpdate = appendLog(state, active, BOUGHT_MANEUVER_LOG);
 
   return applyVictoryCheck({
     ...state,

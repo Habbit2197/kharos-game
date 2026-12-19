@@ -5657,3 +5657,163 @@
     max-width: 1460px;
   }
 }
+
+/* =========================================================
+   TABLE STAGE: dice, bought maneuvers and robberies, big and centred
+   ========================================================= */
+.table-stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  pointer-events: none;
+  z-index: 79;
+  animation: stageIn 0.22s ease-out both;
+}
+
+.stage-card {
+  appearance: none;
+  pointer-events: auto;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 18px 22px 16px;
+  border: 1px solid var(--copper, #c9a253);
+  border-top: 5px solid var(--chip-color);
+  border-radius: 18px;
+  background: var(--grain), linear-gradient(180deg, rgba(38, 27, 17, 0.97), rgba(20, 14, 9, 0.97));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(0, 0, 0, 0.4);
+  color: #f3e6c4;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.stage-dice-pair {
+  display: flex;
+  gap: clamp(14px, 3vw, 24px);
+}
+
+.stage-dice .die-svg {
+  width: clamp(76px, 18vw, 118px);
+  height: clamp(76px, 18vw, 118px);
+  filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.55));
+}
+
+.stage-dice.is-rolling .die-svg {
+  animation: stageTumble 0.32s linear infinite;
+}
+
+.stage-dice.is-rolling .die-svg:last-child {
+  animation-direction: reverse;
+}
+
+.stage-caption {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  font-size: clamp(0.95rem, 0.9rem + 0.3vw, 1.15rem);
+}
+
+.stage-caption strong {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: clamp(1.25rem, 1.1rem + 0.6vw, 1.7rem);
+  line-height: 1.1;
+  color: #f6dfa0;
+}
+
+.stage-caption small {
+  max-width: 320px;
+  font-size: 0.88rem;
+  line-height: 1.35;
+  color: #d9c9a3;
+}
+
+.stage-total {
+  display: grid;
+  place-items: center;
+  min-width: 64px;
+  height: 64px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #120c07;
+  border: 2px solid var(--chip-color);
+  font-size: 2.4rem !important;
+  animation: stagePop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.stage-dice.tone-amber .stage-total {
+  border-color: #f59e0b;
+  color: #fbbf24 !important;
+}
+
+.stage-dice.tone-red .stage-total {
+  color: #fca5a5 !important;
+}
+
+.stage-card-face {
+  perspective: 900px;
+  width: clamp(150px, 30vw, 210px);
+  filter: drop-shadow(0 18px 26px rgba(5, 3, 1, 0.75));
+}
+
+.stage-card-face .game-card {
+  width: 100%;
+}
+
+.stage-maneuver.is-knight {
+  border-top-color: #ef4444;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 34px rgba(239, 68, 68, 0.35);
+}
+
+.stage-steal.is-victim {
+  border-top-color: #ef4444;
+}
+
+.stage-steal .stage-card-face {
+  animation: stageSlide 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes stageIn {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+}
+
+@keyframes stageTumble {
+  0% {
+    transform: rotate(0deg) translateY(0);
+  }
+  50% {
+    transform: rotate(180deg) translateY(-10px);
+  }
+  100% {
+    transform: rotate(360deg) translateY(0);
+  }
+}
+
+@keyframes stagePop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+@keyframes stageSlide {
+  from {
+    transform: translateY(40px) rotate(-8deg);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .table-stage,
+  .stage-total,
+  .stage-steal .stage-card-face,
+  .stage-dice.is-rolling .die-svg {
+    animation: none;
+  }
+}

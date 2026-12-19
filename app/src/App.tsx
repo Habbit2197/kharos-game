@@ -32,6 +32,9 @@ import { TIDE_ICONS } from './components/hud/tideIcons.ts';
 import { TurnClock } from './components/hud/TurnClock.tsx';
 import { CardReveal } from './components/hud/CardReveal.tsx';
 import { CardsPanel } from './components/hud/CardsPanel.tsx';
+import { TableStage } from './components/hud/TableStage.tsx';
+import type { StageEvent } from './components/hud/TableStage.tsx';
+import { findBoughtManeuver, findStealReveal } from './components/hud/tableEvents.ts';
 import { findPlayedCard } from './components/hud/playedCard.ts';
 import type { PlayedCard } from './components/hud/playedCard.ts';
 import { ReactionBubble, ReactionPicker } from './components/hud/Reactions.tsx';
@@ -493,6 +496,10 @@ export function App() {
   const clearPlayedCard = useCallback(() => setPlayedCard(null), []);
   /** Online: «Salir» in the middle of a match asks first, and keeps the seat. */
   const [isLeaveConfirmOpen, setIsLeaveConfirmOpen] = useState(false);
+  /** Big moments in the middle of the board, one after the other. */
+  const [stageQueue, setStageQueue] = useState<readonly StageEvent[]>([]);
+  const pushStage = useCallback((event: StageEvent) => setStageQueue((q) => [...q, event].slice(-3)), []);
+  const shiftStage = useCallback(() => setStageQueue((q) => q.slice(1)), []);
 
   const rollTimerRef = useRef<number | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
@@ -624,6 +631,7 @@ export function App() {
       army: gameState.largestArmyOwnerId,
     };
     victoryPlayedRef.current = gameState.phase === 'GAME_OVER';
+    setStageQueue([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasGame]);
 
@@ -637,6 +645,20 @@ export function App() {
       return;
     }
     lastSeenRollIdRef.current = latestRollId;
+    const landedRoll = gameState?.lastRoll;
+    if (gameState && landedRoll) {
+      const roller = getActivePlayer(gameState);
+      const result = { die1: landedRoll.die1, die2: landedRoll.die2, total: landedRoll.total };
+      setStageQueue((q) => {
+        // The viewer's own dice are already in the air: they land with this result
+        const pending = q.findIndex((e) => e.kind === 'dice' && e.roll === null);
+        if (pending >= 0) return q.map((e, i) => (i === pending && e.kind === 'dice' ? { ...e, roll: result } : e));
+        return [
+          ...q,
+          { kind: 'dice', key: `roll-${landedRoll.rollId}`, playerName: roller.name.replace(' (IA)', ''), playerColor: roller.color, roll: result },
+        ].slice(-3) as StageEvent[];
+      });
+    }
     if (isOnline) {
       // The server has answered: let the dice land
       setIsRollingDice(false);
@@ -983,6 +1005,13 @@ export function App() {
         : BOT_STEP_MS;
     if (activity) setBotActivity(activity);
     if (card) setPlayedCard(card);
+    if (prev && gameState) {
+      const bought = findBoughtManeuver(prev, gameState, viewerId);
+      if (bought) pushStage({ kind: 'maneuver', key: bought.key, event: bought });
+      const steal = findStealReveal(prev, gameState, viewerId);
+      if (steal) pushStage({ kind: 'steal', key: steal.key, event: steal });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameState]);
 
   // Automated AI Bot turn execution in Local Vs-Bots mode (pauses while trade offer open)
@@ -1252,6 +1281,14 @@ export function App() {
     setIsRollingDice(true);
     setBuildMode(null);
     playDiceRoll();
+    const roller = getActivePlayer(gameState);
+    pushStage({
+      kind: 'dice',
+      key: `roll-pending-${gameState.turnSequence}-${Date.now()}`,
+      playerName: roller.name.replace(' (IA)', ''),
+      playerColor: roller.color,
+      roll: null,
+    });
 
     rollTimerRef.current = window.setTimeout(() => {
       rollTimerRef.current = null;
@@ -2597,6 +2634,7 @@ export function App() {
         />
       )}
 
+      {stageQueue[0] && <TableStage key={stageQueue[0].key} event={stageQueue[0]} onDone={shiftStage} />}
       {playedCard && <CardReveal key={playedCard.id} card={playedCard} onDone={clearPlayedCard} />}
 
       <EventToasts toasts={toasts} onDismiss={dismissToast} />
