@@ -69,17 +69,38 @@ import {
 import type { BotLevel, GameState, PlayerConfig, TeamId } from '../../app/src/core/types.ts';
 import type {
   ClientGameAction,
+  PlayerReturnedEvent,
+  ReclaimableSeat,
+  RoomErrorCode,
   RoomPlayerInfo,
   RoomSnapshot,
   SessionJoinPayload,
 } from './protocol.ts';
+
+/** A refusal the client can act upon, such as choosing which seat to take back. */
+export class RoomError extends Error {
+  public readonly code: RoomErrorCode;
+  public readonly seats?: readonly ReclaimableSeat[];
+
+  constructor(code: RoomErrorCode, message: string, seats?: readonly ReclaimableSeat[]) {
+    super(message);
+    this.code = code;
+    this.seats = seats;
+  }
+}
+
+/** What `joinRoom` answers; `returned` is set when a person came back to a started match. */
+export interface JoinResult extends SessionJoinPayload {
+  readonly returned?: PlayerReturnedEvent;
+}
 
 interface InternalRoomPlayer {
   readonly id: string;
   name: string;
   readonly color: string;
   captainId: CaptainId;
-  readonly sessionToken: string;
+  /** Replaced when the seat is claimed back without it, so that the old one stops working. */
+  sessionToken: string;
   socketId: string | null;
   connected: boolean;
   ready: boolean;
@@ -118,6 +139,13 @@ const BOT_STEP_MS = 1100;
 const BOT_AFTER_ROLL_MS = 2000;
 /** Time left for the rest of the turn after the server played an overdue step. */
 const GRACE_MS = 15_000;
+/**
+ * How long the table waits for a person who lost the connection before the server plays
+ * their turn (or their discard, or their islet choice) for them. Enough for a reload.
+ */
+export const ABSENT_WAIT_MS = 30_000;
+/** Steps the server may play at once for an absent person, as a safety net. */
+const MAX_ABSENT_STEPS = 40;
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -191,39 +219,69 @@ function playBotStep(state: GameState, rng: () => number): GameState {
  * Discards after a 7 and choices from the islets are timed apart from the turn, which
  * starts afresh after them.
  */
-function getClockKey(state: GameState): string | null {
+function getClockKey(
+  state: GameState,
+  absentIds: ReadonlySet<string> = new Set(),
+): string | null {
   if (state.phase === 'GAME_OVER') {
     return null;
   }
+  // Waiting on someone who is not connected gets its own, short clock: see ABSENT_WAIT_MS
+  const mark = (key: string, ids: readonly string[]) =>
+    ids.some((id) => absentIds.has(id)) ? `${key}${ABSENT_SUFFIX}` : key;
   const pending = getPendingDiscards(state);
-  if (state.players.some((p) => !p.isBot && pending[p.id] !== undefined)) {
-    return `discard:${state.turnSequence}`;
+  const discarders = state.players.filter((p) => !p.isBot && pending[p.id] !== undefined);
+  if (discarders.length > 0) {
+    return mark(`discard:${state.turnSequence}`, discarders.map((p) => p.id));
   }
   const choices = getPendingIsletChoices(state);
-  if (state.players.some((p) => !p.isBot && choices[p.id] !== undefined)) {
-    return `islet:${state.turnSequence}`;
+  const choosers = state.players.filter((p) => !p.isBot && choices[p.id] !== undefined);
+  if (choosers.length > 0) {
+    return mark(`islet:${state.turnSequence}`, choosers.map((p) => p.id));
   }
-  if (getActivePlayer(state).isBot) {
+  const active = getActivePlayer(state);
+  if (active.isBot) {
     return null;
   }
   if (state.phase === 'SPECIAL_BUILD') {
-    return `special:${state.turnSequence}:${state.activePlayerIndex}`;
+    return mark(`special:${state.turnSequence}:${state.activePlayerIndex}`, [active.id]);
   }
-  return state.phase === 'SETUP_ROUND_1' || state.phase === 'SETUP_ROUND_2'
-    ? `${state.phase}:${state.activePlayerIndex}`
-    : `turn:${state.turnSequence}`;
+  return mark(
+    state.phase === 'SETUP_ROUND_1' || state.phase === 'SETUP_ROUND_2'
+      ? `${state.phase}:${state.activePlayerIndex}`
+      : `turn:${state.turnSequence}`,
+    [active.id],
+  );
 }
 
-/** The smallest step that unblocks the table when time runs out. */
-function playOverdueStep(state: GameState, rng: () => number): GameState {
+const ABSENT_SUFFIX = ':absent';
+
+function isAbsentKey(key: string | null): boolean {
+  return key?.endsWith(ABSENT_SUFFIX) ?? false;
+}
+
+/**
+ * The smallest step that unblocks the table when time runs out. With `onlyIds`, discards
+ * and islet choices are made only for those players (the absent ones), and the others
+ * keep their own decision.
+ */
+function playOverdueStep(
+  state: GameState,
+  rng: () => number,
+  onlyIds?: ReadonlySet<string>,
+): GameState {
+  const owes = (id: string) => !onlyIds || onlyIds.has(id);
   const pendingIds = Object.keys(getPendingDiscards(state));
   if (state.phase === 'MOVE_ROBBER' && pendingIds.length > 0) {
-    return pendingIds.reduce((current, id) => respondBotDiscard(current, id), state);
+    return pendingIds.filter(owes).reduce((current, id) => respondBotDiscard(current, id), state);
   }
   if (state.phase === 'CHOOSE_RESOURCE') {
     let current = state;
-    while (current.phase === 'CHOOSE_RESOURCE') {
-      current = respondBotIsletChoice(current, Object.keys(getPendingIsletChoices(current))[0]);
+    for (;;) {
+      if (current.phase !== 'CHOOSE_RESOURCE') break;
+      const next = Object.keys(getPendingIsletChoices(current)).find(owes);
+      if (!next) break;
+      current = respondBotIsletChoice(current, next);
     }
     return current;
   }
@@ -368,12 +426,49 @@ export class RoomManager {
     };
   }
 
+  /** Seats of a started match whose people are not connected; never a bot's. */
+  private getReclaimableSeats(room: InternalRoom): ReclaimableSeat[] {
+    if (room.gameState === null) return [];
+    return room.players
+      .filter((p) => p.botLevel === null && !p.connected)
+      .map((p) => ({ id: p.id, name: p.name, color: p.color, captainId: p.captainId }));
+  }
+
+  /** Binds a socket to an existing seat: a reconnection with the token or a claimed seat. */
+  private seatSocket(room: InternalRoom, seat: InternalRoomPlayer, socketId: string): JoinResult {
+    if (seat.socketId && seat.socketId !== socketId) {
+      this.socketToPlayer.delete(seat.socketId);
+    }
+    const wasPaused = !hasConnectedPerson(room);
+    const wasAway = !seat.connected;
+    seat.socketId = socketId;
+    seat.connected = true;
+    if (wasPaused) {
+      this.restartClock(room);
+    } else {
+      this.refreshClock(room);
+    }
+    this.socketToPlayer.set(socketId, { roomCode: room.code, playerId: seat.id });
+
+    return {
+      room: this.toSnapshot(room),
+      playerId: seat.id,
+      sessionToken: seat.sessionToken,
+      reconnected: true,
+      gameState: room.gameState ? filterStateForPlayer(room.gameState, seat.id) : null,
+      ...(wasAway && room.gameState !== null
+        ? { returned: { playerId: seat.id, name: seat.name } }
+        : {}),
+    };
+  }
+
   public joinRoom(
     socketId: string,
     rawCode: string,
     playerName: string,
     sessionToken?: string,
-  ): SessionJoinPayload {
+    claimPlayerId?: string,
+  ): JoinResult {
     const code = rawCode.trim().toUpperCase();
     const room = this.rooms.get(code);
     if (!room) {
@@ -384,34 +479,37 @@ export class RoomManager {
     if (sessionToken) {
       const existing = room.players.find((p) => p.sessionToken === sessionToken);
       if (existing) {
-        if (existing.socketId && existing.socketId !== socketId) {
-          this.socketToPlayer.delete(existing.socketId);
-        }
-        const wasPaused = !hasConnectedPerson(room);
-        existing.socketId = socketId;
-        existing.connected = true;
-        if (wasPaused) {
-          this.restartClock(room);
-        }
-        this.socketToPlayer.set(socketId, {
-          roomCode: room.code,
-          playerId: existing.id,
-        });
-
-        return {
-          room: this.toSnapshot(room),
-          playerId: existing.id,
-          sessionToken: existing.sessionToken,
-          reconnected: true,
-          gameState: room.gameState
-            ? filterStateForPlayer(room.gameState, existing.id)
-            : null,
-        };
+        return this.seatSocket(room, existing, socketId);
       }
     }
 
     if (room.gameState !== null) {
-      throw new Error('La partida ya comenzó. Necesitas tu token de sesión para reconectarte.');
+      // Without a valid token, a person may only take back a seat left without connection
+      const seats = this.getReclaimableSeats(room);
+      if (seats.length === 0) {
+        throw new RoomError(
+          'NO_SEAT_TO_CLAIM',
+          'La partida ya comenzó y no hay ninguna plaza libre para volver.',
+        );
+      }
+      if (claimPlayerId === undefined) {
+        throw new RoomError(
+          'SEAT_CHOICE_REQUIRED',
+          'La partida ya comenzó: elige tu plaza para volver a ella.',
+          seats,
+        );
+      }
+      const seat = room.players.find((p) => p.id === claimPlayerId);
+      if (!seat || !seats.some((s) => s.id === seat.id)) {
+        throw new RoomError(
+          'SEAT_NOT_CLAIMABLE',
+          'Esa plaza no se puede reclamar: solo las de navegantes desconectados.',
+          seats,
+        );
+      }
+      // Whoever held the old token can no longer take the seat behind this person's back
+      seat.sessionToken = randomUUID();
+      return this.seatSocket(room, seat, socketId);
     }
 
     if (room.players.length >= room.maxPlayers) {
@@ -896,14 +994,40 @@ export class RoomManager {
   private updateClock(room: InternalRoom, botDelayMs: number): void {
     const state = room.gameState;
     room.botDueAt = state && isBotPending(state) ? this.now() + botDelayMs : null;
+    this.refreshClock(room);
+  }
 
-    const key = state ? getClockKey(state) : null;
-    if (key !== room.clockKey) {
-      // The special build is always timed, so that one person cannot hold up the other five
-      const limit =
-        state?.phase === 'SPECIAL_BUILD' ? SPECIAL_BUILD_SECONDS : room.options.turnLimitSeconds;
-      room.clockKey = key;
-      room.deadlineAt = key !== null && limit ? this.now() + limit * 1000 : null;
+  /** People holding a seat without a connection right now. */
+  private getAbsentIds(room: InternalRoom): Set<string> {
+    return new Set(room.players.filter((p) => p.botLevel === null && !p.connected).map((p) => p.id));
+  }
+
+  /**
+   * Refills the clock when the wait is a new one. Waiting on someone without connection is
+   * always timed, also in rooms without a turn limit, so that the table never gets stuck.
+   */
+  private refreshClock(room: InternalRoom): void {
+    const state = room.gameState;
+    const key = state ? getClockKey(state, this.getAbsentIds(room)) : null;
+    if (key === room.clockKey) {
+      return;
+    }
+    const previousDeadline = room.deadlineAt;
+    const wasSameWait =
+      room.clockKey !== null && key !== null && room.clockKey.replace(ABSENT_SUFFIX, '') === key.replace(ABSENT_SUFFIX, '');
+    // The special build is always timed, so that one person cannot hold up the other five
+    const limit =
+      state?.phase === 'SPECIAL_BUILD' ? SPECIAL_BUILD_SECONDS : room.options.turnLimitSeconds;
+    room.clockKey = key;
+    if (key === null) {
+      room.deadlineAt = null;
+    } else if (isAbsentKey(key)) {
+      const absentAt = this.now() + ABSENT_WAIT_MS;
+      // Dropping out does not give more time than the turn had left
+      room.deadlineAt =
+        wasSameWait && previousDeadline !== null ? Math.min(previousDeadline, absentAt) : absentAt;
+    } else {
+      room.deadlineAt = limit ? this.now() + limit * 1000 : null;
     }
   }
 
@@ -937,7 +1061,9 @@ export class RoomManager {
 
     if (room.deadlineAt !== null && room.deadlineAt <= now) {
       const key = room.clockKey;
-      const next = playOverdueStep(state, this.rng);
+      const next = isAbsentKey(key)
+        ? this.playForAbsent(state, this.getAbsentIds(room))
+        : playOverdueStep(state, this.rng);
       const update = this.commit(room, next);
       if (room.clockKey !== key) {
         return update;
@@ -960,6 +1086,22 @@ export class RoomManager {
     return null;
   }
 
+  /**
+   * Plays for people without connection whatever the table waits from them: their
+   * discards, their islet choices and, on their turn, a roll and the pass. Stops as soon
+   * as the wait is for somebody else.
+   */
+  private playForAbsent(state: GameState, absentIds: ReadonlySet<string>): GameState {
+    let current = state;
+    for (let step = 0; step < MAX_ABSENT_STEPS; step++) {
+      if (!isAbsentKey(getClockKey(current, absentIds))) break;
+      const next = playOverdueStep(current, this.rng, absentIds);
+      if (next === current) break;
+      current = next;
+    }
+    return current;
+  }
+
   public disconnectSocket(socketId: string): RoomSnapshot | null {
     const binding = this.socketToPlayer.get(socketId);
     if (!binding) {
@@ -975,6 +1117,7 @@ export class RoomManager {
     if (player && player.socketId === socketId) {
       player.socketId = null;
       player.connected = false;
+      this.refreshClock(room);
     }
     return this.toSnapshot(room);
   }
@@ -1008,10 +1151,12 @@ export class RoomManager {
       return this.toSnapshot(room);
     }
 
+    // In a started match the seat stays reserved, without connection, to come back to it
     const player = room.players.find((p) => p.id === binding.playerId);
-    if (player) {
+    if (player && player.socketId === socketId) {
       player.socketId = null;
       player.connected = false;
+      this.refreshClock(room);
     }
     return this.toSnapshot(room);
   }

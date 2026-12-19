@@ -8,12 +8,13 @@ import type { GameOptions, SeatCount } from '../../app/src/core/gameOptions.ts';
 import type { BotLevel } from '../../app/src/core/types.ts';
 import type {
   ClientGameAction,
+  JoinRoomPayload,
   RoomCallbackResult,
   SelectTeamPayload,
   SendReactionPayload,
   SessionJoinPayload,
 } from './protocol.ts';
-import { RoomManager } from './roomManager.ts';
+import { RoomError, RoomManager } from './roomManager.ts';
 import type { GameUpdate } from './roomManager.ts';
 
 // Render (and most hosts) give the port in PORT and need the server reachable from outside
@@ -289,23 +290,21 @@ io.on('connection', (socket) => {
 
   socket.on(
     'joinRoom',
-    (
-      payload: {
-        readonly code: string;
-        readonly playerName: string;
-        readonly sessionToken?: string;
-      },
-      ack?: (res: RoomCallbackResult<SessionJoinPayload>) => void,
-    ) => {
+    (payload: JoinRoomPayload, ack?: (res: RoomCallbackResult<SessionJoinPayload>) => void) => {
       try {
-        const result = roomManager.joinRoom(
+        const { returned, ...result } = roomManager.joinRoom(
           socket.id,
           payload.code,
           payload.playerName,
           payload.sessionToken,
+          typeof payload.claimPlayerId === 'string' ? payload.claimPlayerId : undefined,
         );
         socket.join(result.room.code);
         io.to(result.room.code).emit('roomUpdated', result.room);
+        if (returned) {
+          // «Pablo ha vuelto»: the others hear it, not the one who came back
+          socket.to(result.room.code).emit('playerReturned', returned);
+        }
         if (result.gameState) {
           socket.emit('gameState', result.gameState);
           scheduleAutomation(result.room.code);
@@ -315,6 +314,9 @@ io.on('connection', (socket) => {
         ack?.({
           ok: false,
           error: err instanceof Error ? err.message : 'Error al unirse a la sala.',
+          ...(err instanceof RoomError
+            ? { errorCode: err.code, ...(err.seats ? { seats: err.seats } : {}) }
+            : {}),
         });
       }
     },

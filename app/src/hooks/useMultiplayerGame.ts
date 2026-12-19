@@ -14,6 +14,15 @@ import type {
   TeamId,
 } from '../core/types.ts';
 import { getT } from '../i18n/index.ts';
+import {
+  findSessionForRoom,
+  forgetSession,
+  getBrowserStore,
+  migrateLegacySession,
+  readLatestSession,
+  saveSession,
+} from '../utils/onlineSession.ts';
+import type { StoredSession } from '../utils/onlineSession.ts';
 import { getServerUrlConfig } from '../utils/serverUrl.ts';
 import type { ServerUrlConfig, ServerUrlProblem } from '../utils/serverUrl.ts';
 
@@ -127,55 +136,60 @@ interface SessionJoinResponse {
   readonly gameState: GameState | null;
 }
 
+/** A seat of a started match left without connection, as the server lists it. */
+export interface ReclaimableSeat {
+  readonly id: string;
+  readonly name: string;
+  readonly color: string;
+  readonly captainId: CaptainId;
+}
+
 interface ServerAck<T> {
   readonly ok: boolean;
   readonly data?: T;
   readonly error?: string;
+  /** Absent on servers deployed before the seats could be claimed back. */
+  readonly errorCode?: string;
+  readonly seats?: readonly ReclaimableSeat[];
 }
 
-interface StoredSession {
-  readonly roomCode: string;
-  readonly playerId: string;
+/** A refusal of the server, with what it says the client can do about it. */
+class RequestError extends Error {
+  readonly errorCode?: string;
+  readonly seats?: readonly ReclaimableSeat[];
+
+  constructor(message: string, ack?: ServerAck<unknown>) {
+    super(message);
+    this.errorCode = ack?.errorCode;
+    this.seats = ack?.seats;
+  }
+}
+
+/** A started match asks which disconnected seat is the player's own. */
+export interface SeatChoice {
+  readonly code: string;
   readonly playerName: string;
-  readonly sessionToken: string;
+  readonly seats: readonly ReclaimableSeat[];
 }
 
-const STORAGE_KEY = 'catan-archipelago-session-v1';
+/** A navigator who came back to the match, for the toast «Pablo ha vuelto». */
+export interface ReturnedNotice {
+  readonly key: number;
+  readonly playerId: string;
+  readonly name: string;
+}
+
+export type { StoredSession };
+
+const local = () => getBrowserStore('local');
 
 function readStoredSession(): StoredSession | null {
-  try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredSession>;
-    if (
-      typeof parsed.roomCode === 'string' &&
-      typeof parsed.playerId === 'string' &&
-      typeof parsed.playerName === 'string' &&
-      typeof parsed.sessionToken === 'string'
-    ) {
-      return {
-        roomCode: parsed.roomCode,
-        playerId: parsed.playerId,
-        playerName: parsed.playerName,
-        sessionToken: parsed.sessionToken,
-      };
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  migrateLegacySession(getBrowserStore('session'), local(), Date.now());
+  return readLatestSession(local(), Date.now());
 }
 
-function writeStoredSession(session: StoredSession | null): void {
-  try {
-    if (!session) {
-      window.sessionStorage.removeItem(STORAGE_KEY);
-    } else {
-      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-    }
-  } catch {
-    // Ignore storage restriction
-  }
+function writeStoredSession(session: StoredSession): void {
+  saveSession(local(), session);
 }
 
 /**
@@ -255,7 +269,11 @@ export function useMultiplayerGame(serverUrl?: string) {
   const [serverWake, setServerWake] = useState<ServerWake>('unknown');
   const wakeRef = useRef<{ readonly at: number; readonly ok: boolean } | null>(null);
   const warmingRef = useRef<Promise<void> | null>(null);
-  const [isResuming, setIsResuming] = useState(() => readStoredSession() !== null);
+  // A seat left on purpose waits for the menu's button instead of coming back by itself
+  const [isResuming, setIsResuming] = useState(() => {
+    const stored = readStoredSession();
+    return stored !== null && !stored.left;
+  });
   const [room, setRoomSnapshot] = useState<OnlineRoomSnapshot | null>(null);
   /** End of the running turn clock in this device's time; null without a clock. */
   const [turnDeadlineAt, setTurnDeadlineAt] = useState<number | null>(null);
@@ -268,11 +286,22 @@ export function useMultiplayerGame(serverUrl?: string) {
   const [savedSession, setSavedSession] = useState<StoredSession | null>(() =>
     readStoredSession(),
   );
+  const [seatChoice, setSeatChoice] = useState<SeatChoice | null>(null);
+  const [returned, setReturned] = useState<ReturnedNotice | null>(null);
+  const returnedKeyRef = useRef(0);
 
   const setRoom = useCallback((snapshot: OnlineRoomSnapshot | null) => {
     setRoomSnapshot(snapshot);
     const remaining = snapshot?.turnRemainingMs ?? null;
     setTurnDeadlineAt(remaining === null ? null : Date.now() + remaining);
+    // Once the match begins, the menu offers to go back to the match, not to the lobby
+    const seat = seatRef.current;
+    if (seat && snapshot?.code === seat.roomCode && snapshot.started && !seat.started) {
+      const next: StoredSession = { ...seat, started: true, savedAt: Date.now() };
+      seatRef.current = next;
+      writeStoredSession(next);
+      setSavedSession(next);
+    }
   }, []);
 
   const enterRoom = useCallback((data: SessionJoinResponse, playerName: string) => {
@@ -281,6 +310,8 @@ export function useMultiplayerGame(serverUrl?: string) {
       playerId: data.playerId,
       playerName: playerName.trim() || getT().menu.navigator,
       sessionToken: data.sessionToken,
+      savedAt: Date.now(),
+      started: data.room.started,
     };
     seatRef.current = seat;
     writeStoredSession(seat);
@@ -289,13 +320,16 @@ export function useMultiplayerGame(serverUrl?: string) {
     setPlayerId(data.playerId);
     setSessionToken(data.sessionToken);
     setGameState(data.gameState);
+    setSeatChoice(null);
     setIsResuming(false);
   }, [setRoom]);
 
+  /** Out of the room, and the seat forgotten on this device. */
   const forgetRoom = useCallback(() => {
+    const code = seatRef.current?.roomCode;
     seatRef.current = null;
-    writeStoredSession(null);
-    setSavedSession(null);
+    if (code) forgetSession(local(), code, Date.now());
+    setSavedSession(readStoredSession());
     setRoom(null);
     setPlayerId(null);
     setSessionToken(null);
@@ -322,10 +356,16 @@ export function useMultiplayerGame(serverUrl?: string) {
               // No answer: the seat is kept, and the next connection claims it again
               setIsResuming(false);
               setError('El servidor no responde. Inténtalo de nuevo.');
+            } else if (res?.errorCode === 'SEAT_CHOICE_REQUIRED' && res.seats) {
+              // The room goes on but this token no longer opens a seat: choose it from the list
+              forgetRoom();
+              setSeatChoice({ code: seat.roomCode, playerName: seat.playerName, seats: res.seats });
             } else {
               // Rooms live in the server's memory, so they vanish when it restarts
               forgetRoom();
-              setError(`La sala ${seat.roomCode} ya no está activa.`);
+              setError(
+                res?.errorCode && res.error ? res.error : `La sala ${seat.roomCode} ya no está activa.`,
+              );
             }
           },
         );
@@ -483,6 +523,10 @@ export function useMultiplayerGame(serverUrl?: string) {
         window.setTimeout(() => setReactions((prev) => prev.filter((r) => r.key !== key)), REACTION_VISIBLE_MS);
       });
       socket.on('actionError', (message: string) => setError(message));
+      socket.on('playerReturned', (event: { readonly playerId: string; readonly name: string }) => {
+        returnedKeyRef.current += 1;
+        setReturned({ key: returnedKeyRef.current, playerId: event.playerId, name: event.name });
+      });
     };
     // Only online matches need it, so it stays out of the main bundle
     import('socket.io-client').then(open, () => {
@@ -531,7 +575,7 @@ export function useMultiplayerGame(serverUrl?: string) {
             ? 'El servidor no responde. Inténtalo de nuevo.'
             : (res?.error ?? fallbackError);
           setError(message);
-          reject(new Error(message));
+          reject(new RequestError(message, res));
         };
         const timed = socket.timeout(ACK_TIMEOUT_MS);
         if (payload) {
@@ -547,7 +591,7 @@ export function useMultiplayerGame(serverUrl?: string) {
   const resumeSavedSession = useCallback(async () => {
     const stored = readStoredSession();
     if (!stored) return;
-    seatRef.current = stored;
+    seatRef.current = { ...stored, left: false };
     setIsResuming(true);
     const socket = socketRef.current;
     if (socket?.connected) {
@@ -560,7 +604,7 @@ export function useMultiplayerGame(serverUrl?: string) {
 
   // A reload drops the socket but not the seat: go straight back to the active room
   useEffect(() => {
-    resumeSavedSession().catch(() => {});
+    if (readStoredSession()?.left !== true) resumeSavedSession().catch(() => {});
     return disconnect;
   }, [disconnect, resumeSavedSession]);
 
@@ -582,18 +626,39 @@ export function useMultiplayerGame(serverUrl?: string) {
     [enterRoom, request],
   );
 
+  /**
+   * Joins by code or invitation. A seat already held in that room on this device is claimed
+   * with its token; `claimPlayerId` takes back a disconnected seat of a started match.
+   */
   const joinRoom = useCallback(
-    async (code: string, playerName: string) => {
-      const data = await request<SessionJoinResponse>(
-        'joinRoom',
-        { code, playerName },
-        'No se pudo entrar en la sala.',
-      );
-      enterRoom(data, playerName);
-      return data;
+    async (code: string, playerName: string, claimPlayerId?: string) => {
+      const known = findSessionForRoom(local(), code, Date.now());
+      try {
+        const data = await request<SessionJoinResponse>(
+          'joinRoom',
+          {
+            code,
+            playerName,
+            ...(known ? { sessionToken: known.sessionToken } : {}),
+            ...(claimPlayerId ? { claimPlayerId } : {}),
+          },
+          'No se pudo entrar en la sala.',
+        );
+        enterRoom(data, known && !claimPlayerId ? known.playerName : playerName);
+        return data;
+      } catch (err) {
+        if (err instanceof RequestError && err.errorCode === 'SEAT_CHOICE_REQUIRED' && err.seats) {
+          // Not an error for the player: the panel asks which seat is theirs
+          setError(null);
+          setSeatChoice({ code: code.trim().toUpperCase(), playerName, seats: err.seats });
+        }
+        throw err;
+      }
     },
     [enterRoom, request],
   );
+
+  const clearSeatChoice = useCallback(() => setSeatChoice(null), []);
 
   const selectCaptain = useCallback(
     async (captainId: CaptainId) => {
@@ -701,6 +766,7 @@ export function useMultiplayerGame(serverUrl?: string) {
     });
   }, []);
 
+  /** Leaves for good: the lobby seat is freed and this device forgets the room. */
   const leaveRoom = useCallback(() => {
     if (socketRef.current?.connected) {
       socketRef.current.emit('leaveRoom');
@@ -708,6 +774,30 @@ export function useMultiplayerGame(serverUrl?: string) {
     forgetRoom();
     setError(null);
   }, [forgetRoom]);
+
+  /**
+   * Leaves a match in progress keeping the seat: the server holds it without connection
+   * and the menu offers «Volver a la partida». Nothing comes back by itself.
+   */
+  const leaveMatch = useCallback(() => {
+    const seat = seatRef.current;
+    if (socketRef.current?.connected) {
+      socketRef.current.emit('leaveRoom');
+    }
+    seatRef.current = null;
+    if (seat) {
+      const kept: StoredSession = { ...seat, left: true, started: true, savedAt: Date.now() };
+      writeStoredSession(kept);
+      setSavedSession(kept);
+    }
+    setRoom(null);
+    setPlayerId(null);
+    setSessionToken(null);
+    setGameState(null);
+    setReactions([]);
+    setIsResuming(false);
+    setError(null);
+  }, [setRoom]);
 
   const clearError = useCallback(() => setError(null), []);
 
@@ -747,6 +837,10 @@ export function useMultiplayerGame(serverUrl?: string) {
     reactions,
     sendReaction,
     leaveRoom,
+    leaveMatch,
+    seatChoice,
+    clearSeatChoice,
+    returned,
     clearError,
   };
 }

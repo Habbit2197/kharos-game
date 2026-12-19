@@ -760,6 +760,8 @@ export function App() {
   const clearBotActivity = useCallback(() => setBotActivity(null), []);
   const [playedCard, setPlayedCard] = useState<PlayedCard | null>(null);
   const clearPlayedCard = useCallback(() => setPlayedCard(null), []);
+  /** Online: «Salir» in the middle of a match asks first, and keeps the seat. */
+  const [isLeaveConfirmOpen, setIsLeaveConfirmOpen] = useState(false);
 
   const rollTimerRef = useRef<number | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
@@ -802,6 +804,51 @@ export function App() {
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  // Online: who holds a seat without connection, and the news when someone drops or comes back
+  const onlineRoom = mp.room;
+  const awayIds = useMemo(
+    () =>
+      new Set(
+        (onlineRoom?.started ? onlineRoom.players : [])
+          .filter((p) => !p.connected && !p.isBot)
+          .map((p) => p.id),
+      ),
+    [onlineRoom],
+  );
+  const awayPrevRef = useRef<{ code: string; ids: ReadonlySet<string> } | null>(null);
+  useEffect(() => {
+    const code = onlineRoom?.started ? onlineRoom.code : null;
+    const prev = awayPrevRef.current;
+    awayPrevRef.current = code ? { code, ids: awayIds } : null;
+    if (!code || prev?.code !== code) return;
+    for (const id of awayIds) {
+      if (prev.ids.has(id) || id === mp.playerId) continue;
+      const who = onlineRoom?.players.find((p) => p.id === id);
+      if (!who) continue;
+      pushToast({
+        icon: 'wind',
+        tone: 'info',
+        accent: who.color,
+        title: getT().game.playerAway(showName(who.name)),
+        message: getT().game.playerAwayHint,
+      });
+    }
+  }, [awayIds, mp.playerId, onlineRoom, pushToast]);
+  const returnedKey = mp.returned?.key ?? null;
+  useEffect(() => {
+    const back = mp.returned;
+    if (!back || back.playerId === mp.playerId) return;
+    const color = mp.room?.players.find((p) => p.id === back.playerId)?.color ?? '#e2c27a';
+    pushToast({
+      icon: 'anchor',
+      tone: 'info',
+      accent: color,
+      title: getT().game.playerReturned(showName(back.name)),
+      message: getT().game.playerReturnedHint,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returnedKey]);
 
   const clearTimers = () => {
     if (rollTimerRef.current !== null) {
@@ -2170,7 +2217,11 @@ export function App() {
             className="top-btn top-btn-map"
             onClick={() => {
               if (isOnline) {
-                mp.leaveRoom();
+                if (gameState.phase === 'GAME_OVER') {
+                  mp.leaveRoom();
+                } else {
+                  setIsLeaveConfirmOpen(true);
+                }
               } else if (campaign) {
                 exitLocalGame();
               } else {
@@ -2201,7 +2252,12 @@ export function App() {
         </div>
       </header>
 
-      <ScoreBoard state={gameState} viewerId={hudPlayer.id} routeLengths={routeLengths} />
+      <ScoreBoard
+        state={gameState}
+        viewerId={hudPlayer.id}
+        routeLengths={routeLengths}
+        awayIds={isOnline ? awayIds : undefined}
+      />
       {isOnline &&
         mp.reactions.map((reaction) => {
           const sender = gameState.players.find((p) => p.id === reaction.playerId);
@@ -2795,6 +2851,47 @@ export function App() {
       {playedCard && <CardReveal key={playedCard.id} card={playedCard} onDone={clearPlayedCard} />}
 
       <EventToasts toasts={toasts} onDismiss={dismissToast} />
+
+      {isLeaveConfirmOpen && isOnline && (
+        <div className="modal-backdrop" onClick={() => setIsLeaveConfirmOpen(false)}>
+          <div
+            className="modal-card leave-confirm"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="leave-confirm-title"
+            aria-describedby="leave-confirm-desc"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h2 id="leave-confirm-title">{t.game.leaveMatchTitle}</h2>
+            </div>
+            <p className="modal-desc" id="leave-confirm-desc">
+              {t.game.leaveMatchBody}
+            </p>
+            <div className="leave-confirm-actions">
+              <button
+                type="button"
+                className="primary-cta-btn cta-roll"
+                autoFocus
+                onClick={() => setIsLeaveConfirmOpen(false)}
+              >
+                {t.game.leaveMatchCancel}
+              </button>
+              <button
+                type="button"
+                className="top-btn leave-confirm-exit"
+                onClick={() => {
+                  setIsLeaveConfirmOpen(false);
+                  clearTimers();
+                  mp.leaveMatch();
+                }}
+              >
+                {t.game.leaveMatchConfirm}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {gameState.phase === 'GAME_OVER' && (
         <LazyPanel>

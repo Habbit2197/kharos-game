@@ -132,8 +132,39 @@ export interface SessionJoinPayload {
   readonly gameState: GameState | null;
 }
 
+/** A seat of a started match whose person lost the connection, open to be claimed back. */
+export interface ReclaimableSeat {
+  readonly id: string;
+  readonly name: string;
+  readonly color: string;
+  readonly captainId: CaptainId;
+}
+
+/**
+ * Payload of 'joinRoom'. `claimPlayerId` takes back a disconnected seat of a started match
+ * without its token: only seats of people that are not connected, never of a bot.
+ */
+export interface JoinRoomPayload {
+  readonly code: string;
+  readonly playerName: string;
+  readonly sessionToken?: string;
+  readonly claimPlayerId?: string;
+}
+
+/** Machine-readable reasons of some failures; older clients only read `error`. */
+export type RoomErrorCode = 'SEAT_CHOICE_REQUIRED' | 'NO_SEAT_TO_CLAIM' | 'SEAT_NOT_CLAIMABLE';
+
+/** Broadcast to the room as 'playerReturned' when a person takes their seat back. */
+export interface PlayerReturnedEvent {
+  readonly playerId: string;
+  readonly name: string;
+}
+
 export interface RoomCallbackResult<T = RoomSnapshot> {
   readonly ok: boolean;
   readonly data?: T;
   readonly error?: string;
+  readonly errorCode?: RoomErrorCode;
+  /** With 'SEAT_CHOICE_REQUIRED': the seats that can be claimed back. */
+  readonly seats?: readonly ReclaimableSeat[];
 }

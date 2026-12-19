@@ -13,7 +13,7 @@ import type { GameOptions } from '../../app/src/core/gameOptions.ts';
 import { ENCLAVE_TYPES, getTideStatus, TIDE_TURNS } from '../../app/src/core/obsidianRules.ts';
 import type { GameState, ResourceHand } from '../../app/src/core/types.ts';
 import { REACTION_COOLDOWN_MS, REACTIONS } from '../../app/src/core/reactions.ts';
-import { RoomManager } from './roomManager.ts';
+import { ABSENT_WAIT_MS, RoomError, RoomManager } from './roomManager.ts';
 
 function createSeededRng(seed: number): () => number {
   let state = seed >>> 0;
@@ -1202,6 +1202,133 @@ describe('Islas de Obsidiana rooms', () => {
       const citadels = Object.values(state.buildings).filter((b) => b.type === 'city');
       expect(citadels.length).toBeGreaterThan(0);
       expect(citadels.every((b) => b.enclave && ENCLAVE_TYPES.includes(b.enclave))).toBe(true);
+    }
+  });
+});
+
+describe('coming back to a started match', () => {
+  /** Host Elena (p1), guest Mateo (p2) and a bot (p3), started without a turn limit. */
+  function startedRoom(seed: number) {
+    const timed = createTimedManager(seed);
+    const { manager } = timed;
+    const host = manager.createRoom('sock-1', 'Elena', 3);
+    const { code } = host.room;
+    const guest = manager.joinRoom('sock-2', code, 'Mateo');
+    manager.setReady(code, 'p2', true);
+    manager.addBot(code, 'p1', 'navigator');
+    manager.startGame(code, 'p1');
+    return { ...timed, code, host, guest };
+  }
+
+  it('offers only the disconnected seats of people and lets one be claimed with a new token', () => {
+    const { manager, code, guest } = startedRoom(41);
+    // Nobody is away yet: there is nothing to claim
+    expect(() => manager.joinRoom('sock-7', code, 'Pablo')).toThrow(
+      expect.objectContaining({ code: 'NO_SEAT_TO_CLAIM' }),
+    );
+
+    manager.disconnectSocket('sock-2');
+    let choice: unknown;
+    try {
+      manager.joinRoom('sock-7', code, 'Mateo');
+    } catch (err) {
+      choice = err;
+    }
+    expect(choice).toBeInstanceOf(RoomError);
+    expect((choice as RoomError).code).toBe('SEAT_CHOICE_REQUIRED');
+    // Never the host (connected) nor the bot
+    expect((choice as RoomError).seats?.map((s) => s.id)).toEqual(['p2']);
+
+    const claimed = manager.joinRoom('sock-7', code, 'Mateo', undefined, 'p2');
+    expect(claimed.playerId).toBe('p2');
+    expect(claimed.reconnected).toBe(true);
+    expect(claimed.returned).toEqual({ playerId: 'p2', name: 'Mateo' });
+    expect(claimed.gameState?.players.map((p) => p.id)).toContain('p2');
+    expect(claimed.sessionToken).not.toBe(guest.sessionToken);
+    expect(claimed.room.players.find((p) => p.id === 'p2')?.connected).toBe(true);
+    expect(manager.getSocketBinding('sock-7')).toEqual({ roomCode: code, playerId: 'p2' });
+
+    // The old token no longer opens the seat
+    manager.disconnectSocket('sock-7');
+    expect(() => manager.joinRoom('sock-8', code, 'Mateo', guest.sessionToken)).toThrow(
+      expect.objectContaining({ code: 'SEAT_CHOICE_REQUIRED' }),
+    );
+  });
+
+  it('refuses to hand over a connected seat or a bot', () => {
+    const { manager, code } = startedRoom(42);
+    manager.disconnectSocket('sock-2');
+    for (const target of ['p1', 'p3', 'p9']) {
+      expect(() => manager.joinRoom('sock-7', code, 'Intruso', undefined, target)).toThrow(
+        expect.objectContaining({ code: 'SEAT_NOT_CLAIMABLE' }),
+      );
+    }
+    expect(manager.getSocketBinding('sock-7')).toBeNull();
+    expect(manager.getSocketBinding('sock-1')).toEqual({ roomCode: code, playerId: 'p1' });
+  });
+
+  it('keeps the seat of whoever leaves on purpose, to come back with the token', () => {
+    const { manager, code, guest } = startedRoom(43);
+    const left = manager.leaveRoom('sock-2');
+    expect(left?.players.find((p) => p.id === 'p2')).toMatchObject({ connected: false });
+    expect(left?.players).toHaveLength(3);
+    const back = manager.joinRoom('sock-5', code, 'Mateo', guest.sessionToken);
+    expect(back.playerId).toBe('p2');
+    expect(back.sessionToken).toBe(guest.sessionToken);
+    expect(back.returned).toEqual({ playerId: 'p2', name: 'Mateo' });
+    // A reload while still connected is not news
+    expect(manager.joinRoom('sock-6', code, 'Mateo', guest.sessionToken).returned).toBeUndefined();
+  });
+
+  it('plays the turn of a disconnected person after a short wait, even without a turn limit', () => {
+    const { manager, code, advance } = startedRoom(44);
+    const state = manager.getRoomSnapshot(code);
+    expect(state?.turnRemainingMs).toBeNull();
+    // Elena, who has the first turn, drops: the table is not stuck waiting for her
+    manager.disconnectSocket('sock-1');
+    expect(manager.getAutomationDelay(code)).toBe(ABSENT_WAIT_MS);
+    advance(ABSENT_WAIT_MS);
+    const update = manager.runAutomation(code)!;
+    const seen = update.stateBySocketId.get('sock-2')!;
+    // Her opening placement is done for her and the turn moved on
+    expect(Object.values(seen.buildings).some((b) => b.ownerId === 'p1')).toBe(true);
+    expect(seen.players[seen.activePlayerIndex].id).not.toBe('p1');
+  });
+
+  it('gives the absent wait no more time than the turn had left, and refills it on return', () => {
+    const { manager, advance } = createTimedManager(45);
+    const host = manager.createRoom('sock-1', 'Elena', 3, undefined, { turnLimitSeconds: 60 });
+    const { code } = host.room;
+    manager.joinRoom('sock-2', code, 'Mateo');
+    manager.setReady(code, 'p2', true);
+    manager.startGame(code, 'p1');
+    advance(50_000);
+    manager.disconnectSocket('sock-1');
+    expect(manager.getRoomSnapshot(code)?.turnRemainingMs).toBe(10_000);
+    manager.joinRoom('sock-9', code, 'Elena', host.sessionToken);
+    expect(manager.getRoomSnapshot(code)?.turnRemainingMs).toBe(60_000);
+  });
+
+  it('plays whole matches where a person stays away from the start', () => {
+    for (const seed of [46, 47, 48]) {
+      const { manager, runNext } = createTimedManager(seed);
+      const { room } = manager.createRoom('sock-1', 'Elena', 4, undefined, {
+        turnLimitSeconds: 60,
+        victoryTarget: 8,
+      });
+      manager.joinRoom('sock-2', room.code, 'Mateo');
+      manager.setReady(room.code, 'p2', true);
+      manager.addBot(room.code, 'p1', 'navigator');
+      manager.addBot(room.code, 'p1', 'strategist');
+      manager.startGame(room.code, 'p1');
+      manager.disconnectSocket('sock-2');
+      let phase = '';
+      for (let i = 0; i < 6000 && phase !== 'GAME_OVER'; i++) {
+        const update = runNext(room.code);
+        expect(update).not.toBeNull();
+        phase = update!.stateBySocketId.get('sock-1')!.phase;
+      }
+      expect(phase).toBe('GAME_OVER');
     }
   });
 });

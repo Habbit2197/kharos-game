@@ -408,7 +408,8 @@ function OnlineSetup({
     } else {
       // joinRoom has no captain field: the choice is sent once seated
       mp.joinRoom(code, name)
-        .then(() => mp.selectCaptain(captainId))
+        // Back to a seat already taken (or a match under way): the captain is already chosen
+        .then((data) => (data.reconnected || data.room.started ? undefined : mp.selectCaptain(captainId)))
         .then(done, done);
     }
   };
@@ -759,6 +760,68 @@ function ResumePanel({
   );
 }
 
+/** A started match: the player picks their own seat among the disconnected ones. */
+function SeatChoicePanel({
+  mp,
+  sound,
+  choice,
+}: {
+  readonly mp: Multiplayer;
+  readonly sound: ReactNode;
+  readonly choice: NonNullable<Multiplayer['seatChoice']>;
+}) {
+  const t = useT();
+  const [claiming, setClaiming] = useState<string | null>(null);
+  return (
+    <Panel
+      title={t.menu.seatChoiceTitle(choice.code)}
+      onBack={() => {
+        playUiTap();
+        mp.clearSeatChoice();
+        mp.clearError();
+      }}
+      backLabel={t.menu.backToMenu}
+      sound={sound}
+      footer={
+        mp.error ? (
+          <div className="error-banner" role="alert">
+            {localizeMessage(mp.error)}
+          </div>
+        ) : undefined
+      }
+    >
+      <p className="setup-note">{t.menu.seatChoiceHint}</p>
+      <div className="seat-claim-list" role="list">
+        {choice.seats.map((seat) => (
+          <button
+            key={seat.id}
+            type="button"
+            role="listitem"
+            className="menu-entry seat-claim"
+            disabled={claiming !== null}
+            style={{ '--seat-color': seat.color } as CSSProperties}
+            onClick={() => {
+              playUiTap();
+              setClaiming(seat.id);
+              mp.joinRoom(choice.code, choice.playerName || seat.name, seat.id).then(
+                () => setClaiming(null),
+                () => setClaiming(null),
+              );
+            }}
+          >
+            <CaptainEmblem captainId={seat.captainId} size={34} />
+            <span>
+              <strong>{claiming === seat.id ? t.menu.connecting : t.menu.claimSeat(showName(seat.name))}</strong>
+              <small>{t.menu.seatAway}</small>
+            </span>
+            <span className="seat-claim-swatch" aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
 export function StartScreen({
   mp,
   isMuted,
@@ -807,6 +870,8 @@ export function StartScreen({
   let content: ReactNode;
   if (mp.room && !mp.room.started) {
     content = <OnlineLobby mp={mp} sound={sound} room={mp.room} />;
+  } else if (mp.seatChoice) {
+    content = <SeatChoicePanel mp={mp} sound={sound} choice={mp.seatChoice} />;
   } else if (mp.isResuming) {
     content = <ResumePanel mp={mp} sound={sound} onCancel={leaveOnline} />;
   } else if (view === 'online') {
@@ -847,7 +912,11 @@ export function StartScreen({
             >
               <GameIcon name="anchor" size={24} />
               <span>
-                <strong>{t.menu.backToRoom(mp.savedSession.roomCode)}</strong>
+                <strong>
+                  {mp.savedSession.started
+                    ? t.menu.backToMatch(mp.savedSession.roomCode)
+                    : t.menu.backToRoom(mp.savedSession.roomCode)}
+                </strong>
                 <small>{t.menu.as(mp.savedSession.playerName)}</small>
               </span>
             </button>

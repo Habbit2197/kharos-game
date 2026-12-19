@@ -2041,6 +2041,35 @@
   font-weight: 800;
 }
 
+.score-chip.is-away {
+  opacity: 0.62;
+  filter: grayscale(0.55);
+}
+
+.score-chip.is-away .score-token {
+  outline: 2px dashed rgba(255, 255, 255, 0.7);
+  outline-offset: 1px;
+}
+
+.score-away {
+  position: absolute;
+  bottom: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #3b3f4a;
+  color: #f3e6c4;
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .vp-popover {
   position: absolute;
   top: calc(100% + 6px);
@@ -5164,4 +5193,21 @@
   .log-ticker {
     display: none;
   }
+}
+
+/* ---------- Leaving an online match ---------- */
+.leave-confirm {
+  max-width: 420px;
+}
+
+.leave-confirm-actions {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.leave-confirm-actions .leave-confirm-exit {
+  justify-content: center;
+  min-height: 44px;
+  width: 100%;
 }

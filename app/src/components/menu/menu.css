@@ -365,6 +365,36 @@
   color: #f6dfa0;
 }
 
+/* ---------- Claiming a seat back ---------- */
+.seat-claim-list {
+  display: grid;
+  gap: 8px;
+}
+
+.menu-entry.seat-claim {
+  border: 1px solid rgba(201, 162, 83, 0.35);
+  border-left: 6px solid var(--seat-color, #e2c27a);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.menu-entry.seat-claim > span:nth-child(2) {
+  flex: 1 1 auto;
+}
+
+.seat-claim-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--seat-color, #e2c27a);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35);
+}
+
+.menu-entry.seat-claim:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 /* ---------- Player record ---------- */
 .player-stats {
   margin: 0;

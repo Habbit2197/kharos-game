@@ -11,7 +11,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getLegalSetupSettlementVertices } from '../../app/src/core/gameEngine.ts';
 import type { SeatCount } from '../../app/src/core/gameOptions.ts';
 import type { GameState } from '../../app/src/core/types.ts';
-import type { RoomCallbackResult, RoomSnapshot, SessionJoinPayload } from './protocol.ts';
+import type {
+  PlayerReturnedEvent,
+  RoomCallbackResult,
+  RoomSnapshot,
+  SessionJoinPayload,
+} from './protocol.ts';
 
 const SERVER_DIR = fileURLToPath(new URL('..', import.meta.url));
 
@@ -76,6 +81,15 @@ function nextEvent<T>(socket: Socket, event: string, accept: (data: T) => boolea
       resolve(data);
     };
     socket.on(event, listener);
+  });
+}
+
+/** The whole acknowledgement, also when it is a refusal. */
+function emitRaw<T>(socket: Socket, event: string, payload: object): Promise<RoomCallbackResult<T>> {
+  return new Promise((resolve, reject) => {
+    socket.timeout(5000).emit(event, payload, (err: Error | null, res: RoomCallbackResult<T>) =>
+      err ? reject(err) : resolve(res),
+    );
   });
 }
 
@@ -191,4 +205,102 @@ describe('real server over socket.io', () => {
     },
     20_000,
   );
+
+  it('lets people come back to a started match: token, reload, claimed seat, never a connected one', async () => {
+    const host = await connect();
+    const created = await emit<SessionJoinPayload>(host, 'createRoom', {
+      playerName: 'Elena',
+      maxPlayers: 3,
+    });
+    const { code } = created.room;
+    const pablo = await connect();
+    const pabloSession = await emit<SessionJoinPayload>(pablo, 'joinRoom', { code, playerName: 'Pablo' });
+    const lucia = await connect();
+    const luciaSession = await emit<SessionJoinPayload>(lucia, 'joinRoom', { code, playerName: 'Lucía' });
+    await emit(pablo, 'setReady', { ready: true });
+    await emit(lucia, 'setReady', { ready: true });
+    const started = nextEvent<GameState>(host, 'gameState');
+    await emit(host, 'startGame');
+    await started;
+
+    // 1. Pablo closes the tab and comes back with his token: the host hears «Pablo ha vuelto»
+    const pabloAway = nextEvent<RoomSnapshot>(host, 'roomUpdated', (room) =>
+      room.players.some((p) => p.id === pabloSession.playerId && !p.connected),
+    );
+    pablo.disconnect();
+    await pabloAway;
+    const announced = nextEvent<PlayerReturnedEvent>(host, 'playerReturned');
+    const pabloBack = await connect();
+    const withToken = await emit<SessionJoinPayload>(pabloBack, 'joinRoom', {
+      code,
+      playerName: 'Pablo',
+      sessionToken: pabloSession.sessionToken,
+    });
+    expect(withToken.playerId).toBe(pabloSession.playerId);
+    expect(withToken.gameState?.phase).toBe('SETUP_ROUND_1');
+    expect(await announced).toEqual({ playerId: pabloSession.playerId, name: 'Pablo' });
+
+    // 2. A reload: a new socket with the token while the old one is still up takes over the seat
+    const reloaded = await connect();
+    const afterReload = await emit<SessionJoinPayload>(reloaded, 'joinRoom', {
+      code,
+      playerName: 'Pablo',
+      sessionToken: pabloSession.sessionToken,
+    });
+    expect(afterReload.playerId).toBe(pabloSession.playerId);
+    pabloBack.disconnect();
+    // The old socket going away does not mark the seat as disconnected
+    const stillHere = await emit<SessionJoinPayload>(reloaded, 'joinRoom', {
+      code,
+      playerName: 'Pablo',
+      sessionToken: pabloSession.sessionToken,
+    });
+    expect(stillHere.room.players.find((p) => p.id === pabloSession.playerId)?.connected).toBe(true);
+
+    // 3. Lucía loses her phone's tab and its token: she chooses her seat from the list
+    const luciaAway = nextEvent<RoomSnapshot>(host, 'roomUpdated', (room) =>
+      room.players.some((p) => p.id === luciaSession.playerId && !p.connected),
+    );
+    lucia.disconnect();
+    await luciaAway;
+    const luciaNew = await connect();
+    const choice = await emitRaw<SessionJoinPayload>(luciaNew, 'joinRoom', { code, playerName: 'Lucía' });
+    expect(choice.ok).toBe(false);
+    expect(choice.errorCode).toBe('SEAT_CHOICE_REQUIRED');
+    expect(choice.seats?.map((seat) => seat.id)).toEqual([luciaSession.playerId]);
+
+    // 4. Nobody may take a connected seat, the host's or Pablo's
+    for (const target of [created.playerId, pabloSession.playerId]) {
+      const refused = await emitRaw<SessionJoinPayload>(luciaNew, 'joinRoom', {
+        code,
+        playerName: 'Intrusa',
+        claimPlayerId: target,
+      });
+      expect(refused.ok).toBe(false);
+      expect(refused.errorCode).toBe('SEAT_NOT_CLAIMABLE');
+    }
+
+    const luciaAnnounced = nextEvent<PlayerReturnedEvent>(host, 'playerReturned');
+    const claimed = await emit<SessionJoinPayload>(luciaNew, 'joinRoom', {
+      code,
+      playerName: 'Lucía',
+      claimPlayerId: luciaSession.playerId,
+    });
+    expect(claimed.playerId).toBe(luciaSession.playerId);
+    expect(claimed.sessionToken).not.toBe(luciaSession.sessionToken);
+    expect(claimed.gameState?.players).toHaveLength(3);
+    expect((await luciaAnnounced).name).toBe('Lucía');
+    expect(claimed.room.players.every((p) => p.connected)).toBe(true);
+
+    // With everyone back, a stranger has nothing to claim
+    const stranger = await connect();
+    const none = await emitRaw(stranger, 'joinRoom', { code, playerName: 'Nadie' });
+    expect(none.errorCode).toBe('NO_SEAT_TO_CLAIM');
+
+    // /health counts the started room
+    const health = (await (await fetch(`${baseUrl}/health`)).json()) as { startedRooms: number };
+    expect(health.startedRooms).toBeGreaterThanOrEqual(1);
+
+    for (const socket of [host, reloaded, luciaNew, stranger]) socket.disconnect();
+  }, 20_000);
 });

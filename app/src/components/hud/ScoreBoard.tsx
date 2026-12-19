@@ -25,10 +25,13 @@ export function ScoreBoard({
   state,
   viewerId,
   routeLengths,
+  awayIds,
 }: {
   readonly state: GameState;
   readonly viewerId: string;
   readonly routeLengths: Readonly<Record<string, number>>;
+  /** Online: people whose seat is kept while they are disconnected. */
+  readonly awayIds?: ReadonlySet<string>;
 }) {
   const t = useT();
   const [openId, setOpenId] = useState<string | null>(null);
@@ -44,6 +47,7 @@ export function ScoreBoard({
     const hasRoute = state.longestRoadOwnerId === player.id;
     const hasArmy = state.largestArmyOwnerId === player.id;
     const discardOwed = state.pendingDiscards?.[player.id];
+    const isAway = awayIds?.has(player.id) === true;
     return (
       <button
         key={player.id}
@@ -52,10 +56,10 @@ export function ScoreBoard({
         data-player-chip={player.id}
         className={`score-chip ${isActive ? 'is-active' : ''} ${
           player.id === viewerId ? 'is-viewer' : ''
-        } ${openId === player.id ? 'is-open' : ''}`}
+        } ${openId === player.id ? 'is-open' : ''} ${isAway ? 'is-away' : ''}`}
         style={{ '--chip-color': player.color } as React.CSSProperties}
         onClick={() => setOpenId((prev) => (prev === player.id ? null : player.id))}
-        aria-label={t.score.chip(showName(player.name), player.victoryPoints)}
+        aria-label={`${t.score.chip(showName(player.name), player.victoryPoints)}${isAway ? ` · ${t.game.awayBadge}` : ''}`}
       >
         <span className="score-token" aria-hidden="true" />
         <span className="score-name">{player.name.replace(' (IA)', '')}</span>
@@ -80,6 +84,12 @@ export function ScoreBoard({
             {player.knightsPlayed}
           </span>
         </span>
+        {isAway && (
+          <span className="score-away" title={t.game.awayBadge}>
+            <GameIcon name="wind" size={10} />
+            {t.game.awayBadge}
+          </span>
+        )}
         {discardOwed !== undefined && (
           <span className="score-alert" title={t.score.mustDiscard}>
             −{discardOwed}
