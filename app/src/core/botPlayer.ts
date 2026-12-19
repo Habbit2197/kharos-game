@@ -7,6 +7,7 @@ import {
   buildShip,
   buyManeuverCard,
   canAfford,
+  checkDistanceRule,
   chooseIsletResource,
   counterPlayerTrade,
   createEmptyHand,
@@ -52,6 +53,8 @@ import {
   stealFromVictim,
   TIDE_TRADE_COST,
   tradeWithBank,
+  getPlayerPieceCounts,
+  isVertexOnPlayerRoutes,
 } from './gameEngine.ts';
 import type { ResourceCost } from './gameEngine.ts';
 import { getProbabilityPips, getVisiblePips, isLandVertex, isSeaEdge } from './hexMath.ts';
@@ -63,6 +66,8 @@ import {
   isCoastalHex,
   isHexBlockedByRobber,
   isHexFortified,
+  SHIPYARD_COAST_BONUS,
+  SMUGGLED_VILLAGES,
 } from './obsidianRules.ts';
 import { areAllies } from './teams.ts';
 import type {
@@ -401,8 +406,8 @@ function getRollOdds(hex: HexTile): number {
 
 /** How much a bot values paying the bank with fewer cards. */
 const BANK_TRADE_WEIGHT = 3;
-/** The Teca that the first Astillero will spare in the routes still to come. */
-const SPARED_TIMBER_VALUE = 2.5;
+/** Share of the odds of the best site out of reach that a Guarida de Contrabandistas is worth. */
+const SMUGGLING_WEIGHT = 1;
 /** Share of its production that a tile could lose to the corsair, and a fortress keeps. */
 const SHELTER_WEIGHT = 0.32;
 
@@ -416,12 +421,28 @@ function scoreEnclave(
   const hexes = state.board.verticesById[vertexId].adjacentHexIds.map((id) => state.board.hexesById[id]);
   switch (enclave) {
     case 'shipyard':
-      return (
-        hexes
-          .filter((hex) => isCoastalHex(state.board, hex.id))
-          .reduce((sum, hex) => sum + getRollOdds(hex), 0) +
-        (hasEnclave(state, playerId, 'shipyard') ? 0 : SPARED_TIMBER_VALUE)
-      );
+      return hexes
+        .filter((hex) => isCoastalHex(state.board, hex.id))
+        .reduce((sum, hex) => sum + getRollOdds(hex) * SHIPYARD_COAST_BONUS, 0);
+    case 'smugglers': {
+      // Only the first one, and only while there are Aldeas to found
+      const player = state.players.find((p) => p.id === playerId);
+      if (!player || hasEnclave(state, playerId, 'smugglers') || (player.villagesSmuggled ?? 0) >= SMUGGLED_VILLAGES) {
+        return 0;
+      }
+      if (getPlayerPieceCounts(state, playerId).settlementsLeft === 0) return 0;
+      // The best free site that no route of the bot reaches yet
+      const best = state.board.vertices.reduce((top, vertex) => {
+        if (!checkDistanceRule(state.board, state.buildings, vertex.id)) return top;
+        if (isVertexOnPlayerRoutes(state, vertex.id, playerId)) return top;
+        const odds = vertex.adjacentHexIds.reduce(
+          (sum, id) => sum + getRollOdds(state.board.hexesById[id]),
+          0,
+        );
+        return Math.max(top, odds);
+      }, 0);
+      return best * SMUGGLING_WEIGHT;
+    }
     case 'market': {
       // A second one changes nothing
       if (hasEnclave(state, playerId, 'market')) return 0;

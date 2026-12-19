@@ -1,4 +1,4 @@
-import { CAPTAIN_ORDER, CAPTAINS } from './captains.ts';
+import { CAPTAIN_ORDER, CAPTAINS, MERCHANT_BANK_RATIO, MERCHANT_DEALS_PER_TURN } from './captains.ts';
 import type { CaptainId } from './captains.ts';
 import { GRAND_FLEET_MIN_PLAYERS, MAX_PLAYERS } from './gameOptions.ts';
 import {
@@ -10,7 +10,9 @@ import {
 import {
   ENCLAVE_TYPES,
   ENCLAVES,
+  canSmuggle,
   getProductionYield,
+  getShipyardBonus,
   getTideStatus,
   getTideTurns,
   hasEnclave,
@@ -19,6 +21,7 @@ import {
   isHexFortified,
   isTide,
   isTimberSpared,
+  SHIPYARD_MAX_BONUS_PER_ROLL,
   TIDES,
 } from './obsidianRules.ts';
 import {
@@ -57,6 +60,7 @@ export type ResourceCost = Readonly<Partial<Record<ResourceType, number>>>;
 
 export const VICTORY_POINTS_TARGET = 10;
 export const BANK_TRADE_RATIO = 4;
+export { MERCHANT_BANK_RATIO, MERCHANT_DEALS_PER_TURN } from './captains.ts';
 export const TIDE_TRADE_COST = 3;
 export const LONGEST_ROAD_MIN_LENGTH = 5;
 export const LONGEST_ROAD_BONUS_VP = 2;
@@ -214,13 +218,13 @@ export function getEffectiveCityCost(player: PlayerState): ResourceCost {
   return CITY_COST;
 }
 
-/** What a road costs a player right now: the tide or an Astillero may spare its Teca. */
-export function getRoadCost(state: GameState, playerId: string): ResourceCost {
-  return isTimberSpared(state, playerId) ? { brick: 1 } : ROAD_COST;
+/** What a road costs a player right now: the Vientos Alisios spare its Teca. Same for everyone, for now. */
+export function getRoadCost(state: GameState, _playerId: string): ResourceCost {
+  return isTimberSpared(state) ? { brick: 1 } : ROAD_COST;
 }
 
-export function getShipCost(state: GameState, playerId: string): ResourceCost {
-  return isTimberSpared(state, playerId) ? { sheep: 1 } : SHIP_COST;
+export function getShipCost(state: GameState, _playerId: string): ResourceCost {
+  return isTimberSpared(state) ? { sheep: 1 } : SHIP_COST;
 }
 
 export function canAffordRoad(
@@ -592,7 +596,8 @@ function isVertexConnectedToPlayerRoad(
 }
 
 /** A port can be founded at the end of a road or where a ship lands. */
-function isVertexOnPlayerRoutes(state: GameState, vertexId: string, playerId: string): boolean {
+/** Whether a route or ship of the player reaches the vertex. */
+export function isVertexOnPlayerRoutes(state: GameState, vertexId: string, playerId: string): boolean {
   return (
     isVertexConnectedToPlayerRoad(state.board, state.roads, vertexId, playerId) ||
     isVertexConnectedToPlayerRoad(state.board, getShips(state), vertexId, playerId)
@@ -1155,15 +1160,50 @@ export function createGameState(
 /** Cards of one kind that the bank takes for another. 5 only happens during a blockade. */
 export type TradeRatio = 2 | 3 | 4 | 5;
 
-/** What a trade costs before the enclaves and the tide, with or without the docks of La Armadora. */
+/** The trade deals of the captains: the docks of La Armadora and the bank rate of El Mercader. */
+type CaptainDeal = 'dock' | 'merchant';
+
+function getCaptainDeal(player: PlayerState | undefined): CaptainDeal | null {
+  if (player?.captainId === 'shipowner') return 'dock';
+  if (player?.captainId === 'merchant') return 'merchant';
+  return null;
+}
+
+/** Times that a once-per-turn ability has been used in the turn under way. */
+function getCaptainUsesThisTurn(state: GameState, player: PlayerState): number {
+  return player.captainUsedOnTurn === state.turnSequence ? (player.captainUsesOnTurn ?? 1) : 0;
+}
+
+/** Whether the trade deal of the captain is spent until the next turn. */
+function isCaptainDealSpent(state: GameState, player: PlayerState): boolean {
+  const deal = getCaptainDeal(player);
+  const perTurn = deal === 'merchant' ? MERCHANT_DEALS_PER_TURN : 1;
+  return deal !== null && getCaptainUsesThisTurn(state, player) >= perTurn;
+}
+
+/** How the ability of a captain stands, as the captain card shows it. */
+export function getCaptainAbilityStatus(
+  state: GameState,
+  player: PlayerState,
+): 'available' | 'used_turn' | 'used_match' {
+  if (
+    (player.captainId === 'cartographer' && player.captainRoadDiscountUsed) ||
+    (player.captainId === 'forger' && player.captainCityDiscountUsed)
+  ) {
+    return 'used_match';
+  }
+  return isCaptainDealSpent(state, player) ? 'used_turn' : 'available';
+}
+
+/** What a trade costs before the enclaves and the tide, with or without a captain deal. */
 function getBaseTradeRatio(
   state: GameState,
   playerId: string,
   resource: ResourceType,
-  hasDockDeal: boolean,
+  deal: CaptainDeal | null,
 ): 2 | 3 | 4 {
-  const player = state.players.find((p) => p.id === playerId);
-  let bestRatio: 2 | 3 | 4 = player?.captainId === 'merchant' ? 3 : BANK_TRADE_RATIO;
+  const hasDockDeal = deal === 'dock';
+  let bestRatio: 2 | 3 | 4 = deal === 'merchant' ? MERCHANT_BANK_RATIO : BANK_TRADE_RATIO;
   for (const port of state.board.ports) {
     if (!port.vertexIds.some((vId) => state.buildings[vId]?.ownerId === playerId)) {
       continue;
@@ -1189,22 +1229,23 @@ function adjustTradeRatio(state: GameState, playerId: string, base: 2 | 3 | 4): 
 interface TradeTerms {
   readonly ratio: TradeRatio;
   readonly base: 2 | 3 | 4;
-  /** Whether the trade spends the ability of La Armadora: only when it gets her a better rate. */
-  readonly usesDockDeal: boolean;
+  /** The captain deal that the trade spends: only when it gets a better rate. */
+  readonly usesDeal: CaptainDeal | null;
 }
 
 function getTradeTerms(state: GameState, playerId: string, resource: ResourceType): TradeTerms {
   const player = state.players.find((p) => p.id === playerId);
-  const base = getBaseTradeRatio(state, playerId, resource, false);
+  const base = getBaseTradeRatio(state, playerId, resource, null);
   const ratio = adjustTradeRatio(state, playerId, base);
-  if (player?.captainId === 'shipowner' && player.captainUsedOnTurn !== state.turnSequence) {
-    const dealBase = getBaseTradeRatio(state, playerId, resource, true);
+  const deal = getCaptainDeal(player);
+  if (player && deal && !isCaptainDealSpent(state, player)) {
+    const dealBase = getBaseTradeRatio(state, playerId, resource, deal);
     const dealRatio = adjustTradeRatio(state, playerId, dealBase);
     if (dealRatio < ratio) {
-      return { ratio: dealRatio, base: dealBase, usesDockDeal: true };
+      return { ratio: dealRatio, base: dealBase, usesDeal: deal };
     }
   }
-  return { ratio, base, usesDockDeal: false };
+  return { ratio, base, usesDeal: null };
 }
 
 export function getPlayerTradeRatio(
@@ -1321,13 +1362,19 @@ export function getLegalSettlementVertices(
   if (getPlayerPieceCounts(state, active.id).settlementsLeft === 0) {
     return [];
   }
+  const smuggles = canSmuggle(state, active.id);
   return state.board.vertices
     .filter(
       (vertex) =>
         checkDistanceRule(state.board, state.buildings, vertex.id) &&
-        isVertexOnPlayerRoutes(state, vertex.id, active.id),
+        (smuggles || isVertexOnPlayerRoutes(state, vertex.id, active.id)),
     )
     .map((vertex) => vertex.id);
+}
+
+/** Whether founding an Aldea there would spend the Guarida de Contrabandistas: no route of the player reaches it. */
+export function isSmugglingSite(state: GameState, vertexId: string): boolean {
+  return !isVertexOnPlayerRoutes(state, vertexId, getActivePlayer(state).id);
 }
 
 export function getLegalCityVertices(
@@ -1697,6 +1744,17 @@ export function rollDice(
   let nextPlayers = [...state.players];
   const gainsSummary = new Map<string, number>();
   const pendingIsletChoices: Record<string, number> = {};
+  // Astillero cards already paid to each player on this roll, up to SHIPYARD_MAX_BONUS_PER_ROLL
+  const shipyardPaid = new Map<string, number>();
+  const getYield = (hex: HexTile, building: Building): number => {
+    const amount = getProductionYield(state, hex, building);
+    const bonus = getShipyardBonus(state.board, hex, building);
+    if (bonus === 0) return amount;
+    const paid = shipyardPaid.get(building.ownerId) ?? 0;
+    const granted = Math.max(0, Math.min(bonus, SHIPYARD_MAX_BONUS_PER_ROLL - paid));
+    shipyardPaid.set(building.ownerId, paid + granted);
+    return amount - bonus + granted;
+  };
 
   for (const hex of producingHexes) {
     if (hex.terrain === 'desert') {
@@ -1704,7 +1762,7 @@ export function rollDice(
         const building = state.buildings[vertexId];
         if (building) {
           pendingIsletChoices[building.ownerId] =
-            (pendingIsletChoices[building.ownerId] ?? 0) + getProductionYield(state, hex, building);
+            (pendingIsletChoices[building.ownerId] ?? 0) + getYield(hex, building);
         }
       }
       continue;
@@ -1715,7 +1773,7 @@ export function rollDice(
       if (!building) {
         continue;
       }
-      const amount = getProductionYield(state, hex, building);
+      const amount = getYield(hex, building);
       nextPlayers = updatePlayer(nextPlayers, building.ownerId, (player) => ({
         ...player,
         resources: addResource(player.resources, resource, amount),
@@ -2292,12 +2350,14 @@ export function buildSettlement(state: GameState, vertexId: string): GameState {
   if (!checkDistanceRule(state.board, state.buildings, vertexId)) {
     throw new Error('El vértice debe estar libre y respetar la distancia mínima.');
   }
-  if (!isVertexOnPlayerRoutes(state, vertexId, active.id)) {
+  const isSmuggled = !isVertexOnPlayerRoutes(state, vertexId, active.id);
+  if (isSmuggled && !canSmuggle(state, active.id)) {
     throw new Error('La aldea debe conectarse a una de tus rutas.');
   }
 
   const nextPlayers = updatePlayer(state.players, active.id, (player) => ({
     ...player,
+    ...(isSmuggled ? { villagesSmuggled: (player.villagesSmuggled ?? 0) + 1 } : {}),
     resources: subtractCost(player.resources, SETTLEMENT_COST),
     victoryPoints: player.victoryPoints + 1,
     stats: {
@@ -2306,7 +2366,13 @@ export function buildSettlement(state: GameState, vertexId: string): GameState {
     },
   }));
 
-  const logUpdate = appendLog(state, active, 'Fundó una Aldea (+1 PV).');
+  const logUpdate = appendLog(
+    state,
+    active,
+    isSmuggled
+      ? `Fundó una Aldea de contrabando desde su ${ENCLAVES.smugglers.name}, sin ruta que llegue (+1 PV).`
+      : 'Fundó una Aldea (+1 PV).',
+  );
 
   const withBuilding: GameState = {
     ...state,
@@ -2633,17 +2699,25 @@ export function tradeWithBank(
     throw new Error('Debes elegir un recurso distinto para recibir.');
   }
   const active = getActivePlayer(state);
-  const { ratio, base, usesDockDeal } = getTradeTerms(state, active.id, giveResource);
+  const { ratio, base, usesDeal } = getTradeTerms(state, active.id, giveResource);
   if (active.resources[giveResource] < ratio) {
     throw new Error(
       `Necesitas ${ratio} de ${RESOURCE_LABELS[giveResource]} para el cambio ${ratio}:1.`,
     );
   }
 
-  const usedPort = base < (active.captainId === 'merchant' ? 3 : BANK_TRADE_RATIO);
+  // A dock only counts when it beats what the player would get anyway: El Mercader has his deal
+  const usualRate =
+    active.captainId === 'merchant' && !isCaptainDealSpent(state, active) ? MERCHANT_BANK_RATIO : BANK_TRADE_RATIO;
+  const usedPort = base < usualRate;
   const nextPlayers = updatePlayer(state.players, active.id, (player) => ({
     ...player,
-    ...(usesDockDeal ? { captainUsedOnTurn: state.turnSequence } : {}),
+    ...(usesDeal
+      ? {
+          captainUsedOnTurn: state.turnSequence,
+          captainUsesOnTurn: getCaptainUsesThisTurn(state, player) + 1,
+        }
+      : {}),
     resources: addResource(
       addResource(player.resources, giveResource, -ratio),
       receiveResource,
@@ -2661,20 +2735,12 @@ export function tradeWithBank(
     active,
     `Intercambió ${ratio} ${RESOURCE_LABELS[giveResource]} por 1 ${RESOURCE_LABELS[receiveResource]} (${ratio}:1).`,
   );
-  const hasGenericPort = state.board.ports.some(
-    (port) =>
-      port.ratio === 3 &&
-      port.vertexIds.some((vId) => state.buildings[vId]?.ownerId === active.id),
-  );
-  const usedMerchantRate =
-    active.captainId === 'merchant' && base === 3 && !hasGenericPort;
-
   return {
     ...state,
     players: nextPlayers,
-    lastCaptainAbility: usedMerchantRate
+    lastCaptainAbility: usesDeal === 'merchant'
       ? captainEvent(state, active.id, 'merchant', `Cambio ${ratio}:1 del Mercader`)
-      : usesDockDeal
+      : usesDeal === 'dock'
         ? captainEvent(state, active.id, 'shipowner', `Cambio ${ratio}:1 en sus muelles`)
         : state.lastCaptainAbility,
     ...logUpdate,

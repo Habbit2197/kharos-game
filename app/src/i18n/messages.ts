@@ -40,6 +40,7 @@ export const MESSAGES: readonly (readonly [es: string, en: string])[] = [
   ['Botó un Navío gratuito.', 'Launched a free Ship.'],
   ['Botó un Navío.', 'Launched a Ship.'],
   ['Fundó una Aldea (+1 PV).', 'Founded a Village (+1 VP).'],
+  ['Fundó una Aldea de contrabando desde su {x}, sin ruta que llegue (+1 PV).', 'Founded a smuggled Village from their {x}, with no route reaching it (+1 VP).'],
   ['Erigió {x} con habilidad de El Forjador (-1 Obsidiana, +1 PV).', 'Raised {x} with The Forger’s ability (-1 Obsidian, +1 VP).'],
   ['Amplió una Aldea a {x} (+1 PV).', 'Upgraded a Village to {x} (+1 VP).'],
   ['Descubrió {x} entre la niebla.', 'Found {x} in the fog.'],

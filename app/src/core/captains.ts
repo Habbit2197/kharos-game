@@ -14,6 +14,10 @@ export interface CaptainDef {
   readonly accentColor: string;
 }
 
+/** El Mercader: his rate with the bank, and how many trades of each turn get it; the rest go at the usual 4:1. */
+export const MERCHANT_BANK_RATIO = 3;
+export const MERCHANT_DEALS_PER_TURN = 1;
+
 /** Open to everyone from the first match; they also cover the default seats. */
 export const STARTER_CAPTAINS = [
   'cartographer',
@@ -43,9 +47,11 @@ export const CAPTAINS: Readonly<Record<CaptainId, CaptainDef>> = {
     id: 'merchant',
     name: 'El Mercader',
     title: 'Señor de Flotas',
-    shortBadge: 'Banca 3:1',
+    shortBadge: `Banca ${MERCHANT_BANK_RATIO}:1 ×${MERCHANT_DEALS_PER_TURN}`,
     description:
-      'Tus intercambios genéricos con la banca son siempre 3:1 desde el inicio de la partida.',
+      MERCHANT_DEALS_PER_TURN === 1
+        ? `Una vez por turno, un cambio con la banca te sale a ${MERCHANT_BANK_RATIO}:1. Los demás cambios, a 4:1 como para todos.`
+        : `En cada turno, ${MERCHANT_DEALS_PER_TURN} cambios con la banca te salen a ${MERCHANT_BANK_RATIO}:1. Los demás, a 4:1 como para todos.`,
     accentColor: '#fbbf24',
   },
   forger: {

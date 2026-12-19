@@ -5866,3 +5866,28 @@
 .card-reveal.is-knight .card-reveal-caption {
   border-bottom-color: #ef4444;
 }
+
+/* Guarida de Contrabandistas: the one Aldea out of reach is still to be founded */
+.action-btn {
+  position: relative;
+}
+
+.smuggle-tag {
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #3b2a12;
+  border: 1px solid #fbbf24;
+  color: #fde68a;
+  font-size: 0.62rem;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}

@@ -563,7 +563,35 @@ function ShipyardArt({ color }: { readonly color: string }) {
   );
 }
 
-const ENCLAVE_ART = { market: MarketArt, fortress: FortressArt, shipyard: ShipyardArt } as const;
+/** A cave in the cliffs with its hidden landing: barrels, a lantern and the flag of the owner. */
+function SmugglersArt({ color }: { readonly color: string }) {
+  return (
+    <>
+      <polygon points="-17,6 0,13 17,6 0,0" fill="#0b0f17" opacity="0.85" />
+      {/* Rock */}
+      <path d="M-15 7 Q-16 -6 -8 -12 Q0 -17 8 -12 Q16 -6 15 7 L0 12 Z" fill="#5d5346" stroke="#0b0f17" strokeWidth="0.900" strokeLinejoin="round" />
+      <path d="M0 12 L15 7 Q16 -6 8 -12 Q4 -14.500 0 -14.600 Z" fill="#000" opacity="0.28" />
+      <path d="M-11 -6 Q-6 -10 -2 -9 M4 -11 Q8 -9 10 -5" fill="none" stroke="#8a7e6c" strokeWidth="0.900" strokeLinecap="round" />
+      {/* Cave mouth */}
+      <path d="M-6 9.500 V1.500 Q-6 -5 0 -5 Q6 -5 6 1.500 V8 Z" fill="#120b06" stroke="#0b0f17" strokeWidth="0.800" />
+      <circle className="piece-window" cx="0" cy="1" r="1.500" fill="#fbbf24" opacity="0.9" />
+      {/* Barrels */}
+      <g transform="translate(-10 6)">
+        <rect x="-2.600" y="-4.600" width="5.200" height="6" rx="1.600" fill="#8a5a32" stroke="#2a1a0e" strokeWidth="0.600" />
+        <path d="M-2.600 -2.600H2.600 M-2.600 -0.400H2.600" stroke="#c9a253" strokeWidth="0.600" />
+      </g>
+      <g transform="translate(10.500 5)">
+        <rect x="-2.300" y="-4" width="4.600" height="5.200" rx="1.400" fill="#7a4e2a" stroke="#2a1a0e" strokeWidth="0.600" />
+        <path d="M-2.300 -2.200H2.300" stroke="#c9a253" strokeWidth="0.600" />
+      </g>
+      {/* Flag of the owner on the top of the rock */}
+      <path d="M0 -14.500 V-25" stroke="#2a1a0e" strokeWidth="1.200" strokeLinecap="round" />
+      <path d="M0.400 -25 L9 -22.500 L0.400 -19.600 Z" fill={color} stroke="#0b0f17" strokeWidth="0.700" strokeLinejoin="round" />
+    </>
+  );
+}
+
+const ENCLAVE_ART = { market: MarketArt, fortress: FortressArt, shipyard: ShipyardArt, smugglers: SmugglersArt } as const;
 
 /** Citadel of «Islas de Obsidiana», with the silhouette of its trade. */
 export const Enclave3D = memo(function Enclave3D({

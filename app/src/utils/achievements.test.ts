@@ -77,9 +77,14 @@ describe('achievements', () => {
       evaluateAchievements({ ...viaPort, phase: 'GAME_OVER', winnerId: 'p1' }, 'p1'),
     ).not.toContain('no_ports');
 
-    // The merchant already trades 3:1 everywhere
+    // The merchant has one trade at 3:1 a turn anyway: only the next ones owe it to the dock
     const merchant = tradeWithBank(patchMe(state, { captainId: 'merchant' }), 'wood', 'ore');
     expect(merchant.players[0].stats.portTradesMade).toBe(0);
+    const noDock = { ...patchMe(state, { captainId: 'merchant' }), buildings: {} };
+    const spent = tradeWithBank(noDock, 'wood', 'ore');
+    expect(spent.players[0].stats.portTradesMade).toBe(0);
+    const again = tradeWithBank({ ...spent, buildings: state.buildings }, 'wood', 'ore');
+    expect(again.players[0].stats.portTradesMade).toBe(1);
   });
 
   it('does not assume "no ports" when the server does not report it', () => {

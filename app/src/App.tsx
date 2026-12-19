@@ -95,6 +95,8 @@ import {
   getPendingIsletChoices,
   getPlayableManeuverCards,
   getPlayerPieceCounts,
+  getCaptainAbilityStatus,
+  isSmugglingSite,
   getPlayerTradeRatios,
   getPublicSidePoints,
   getShips,
@@ -126,6 +128,7 @@ import { getBoardSize, normalizeGameOptions } from './core/gameOptions.ts';
 import type { GameOptions } from './core/gameOptions.ts';
 import { generateBoard, getBoardSizeOf } from './core/hexMath.ts';
 import {
+  canSmuggle,
   getProductionYield,
   getTideStatus,
   getTideTurns,
@@ -1546,13 +1549,18 @@ export function App() {
    * tap on the same spot also confirms). Mouse users place directly once a build
    * mode is armed; a direct click without a mode also asks for confirmation.
    */
+  /** An Aldea out of reach of the routes of the player spends the Guarida de Contrabandistas. */
+  const isSmuggledPlacement = (placement: GhostPiece) =>
+    placement.piece === 'settlement' && !isSetupPhase && isSmugglingSite(gameState, placement.id);
+
   const requestPlacement = (placement: GhostPiece, forceConfirm = false) => {
     if (needsEnclave(placement)) {
       playUiTap();
       setPendingPlacement(placement);
       return;
     }
-    if (isCoarsePointer() || forceConfirm) {
+    // Spending the contraband is never a click away: it always asks
+    if (isCoarsePointer() || forceConfirm || isSmuggledPlacement(placement)) {
       if (
         pendingPlacement &&
         pendingPlacement.kind === placement.kind &&
@@ -1777,7 +1785,12 @@ export function App() {
       return {
         step: t.game.building,
         title: t.game.place(BUILD_ACTIONS.find(({ id }) => id === buildMode)?.shortLabel.toLowerCase() ?? ''),
-        hint: coarse ? t.game.tapConfirm : t.game.clickSpot,
+        hint:
+          buildMode === 'settlement' && canSmuggle(gameState, hudPlayer.id)
+            ? t.game.smuggleHint
+            : coarse
+              ? t.game.tapConfirm
+              : t.game.clickSpot,
         icon: PIECE_ICONS[buildMode],
         tone: 'mine',
       };
@@ -1869,6 +1882,11 @@ export function App() {
   };
 
   const maneuversInHand = hudPlayer.maneuverCards.filter((c) => !c.played).length;
+  const captainStatusText = {
+    available: t.game.available,
+    used_turn: t.game.usedTurn,
+    used_match: t.game.usedMatch,
+  }[getCaptainAbilityStatus(gameState, hudPlayer)];
   const canPlayManeuver = isMyTurn && getPlayableManeuverCards(gameState).length > 0;
 
   const tradeRatios = getPlayerTradeRatios(gameState, hudPlayer.id);
@@ -2182,7 +2200,9 @@ export function App() {
                 name={PIECE_ICONS[pendingPlacement.piece]}
                 size={16}
               />
-              {t.game.here(PIECE_LABELS[pendingPlacement.piece])}
+              {isSmuggledPlacement(pendingPlacement)
+                ? t.game.smuggleHere
+                : t.game.here(PIECE_LABELS[pendingPlacement.piece])}
             </span>
             <button
               type="button"
@@ -2323,6 +2343,12 @@ export function App() {
                       ×{remainingByAction[action.id]}
                     </span>
                   </span>
+                  {action.id === 'settlement' && canSmuggle(gameState, hudPlayer.id) && (
+                    <span className="smuggle-tag" title={t.game.smuggleHint}>
+                      <GameIcon name="smugglers" size={11} />
+                      {t.game.smuggleReady}
+                    </span>
+                  )}
                   <span className="action-cost">
                     {(Object.keys(displayedCost) as ResourceType[]).map((res) => {
                       const amount = displayedCost[res] ?? 0;
@@ -2493,13 +2519,7 @@ export function App() {
               </div>
             </div>
             <p className="captain-sheet-status">
-              {(hudPlayer.captainId === 'cartographer' && hudPlayer.captainRoadDiscountUsed) ||
-              (hudPlayer.captainId === 'forger' && hudPlayer.captainCityDiscountUsed)
-                ? t.game.usedMatch
-                : hudPlayer.captainId === 'shipowner' &&
-                    hudPlayer.captainUsedOnTurn === gameState.turnSequence
-                  ? t.game.usedTurn
-                  : t.game.available}
+              {captainStatusText}
             </p>
             <button
               type="button"
@@ -2517,14 +2537,7 @@ export function App() {
         <CardsPanel
           state={gameState}
           viewer={hudPlayer}
-          captainStatus={
-            (hudPlayer.captainId === 'cartographer' && hudPlayer.captainRoadDiscountUsed) ||
-            (hudPlayer.captainId === 'forger' && hudPlayer.captainCityDiscountUsed)
-              ? t.game.usedMatch
-              : hudPlayer.captainId === 'shipowner' && hudPlayer.captainUsedOnTurn === gameState.turnSequence
-                ? t.game.usedTurn
-                : t.game.available
-          }
+          captainStatus={captainStatusText}
           onBuyManeuver={() => dispatchGameAction({ type: 'buy_maneuver' })}
           onPlayManeuver={(card, options) =>
             dispatchGameAction({

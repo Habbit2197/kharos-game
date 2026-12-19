@@ -129,7 +129,7 @@ export type SetupStep = 'SETTLEMENT' | 'ROAD';
 export type BuildingType = 'settlement' | 'city';
 
 /** «Islas de Obsidiana»: Lonja Mercante, Fortaleza Costera and Astillero. */
-export type EnclaveType = 'market' | 'fortress' | 'shipyard';
+export type EnclaveType = 'market' | 'fortress' | 'shipyard' | 'smugglers';
 
 export interface Building {
   readonly ownerId: string;
@@ -212,6 +212,10 @@ export interface PlayerState {
   readonly captainCityDiscountUsed: boolean;
   /** Turn sequence in which a once-per-turn captain ability was last used. */
   readonly captainUsedOnTurn?: number;
+  /** How many times it was used in that turn; absent means once. */
+  readonly captainUsesOnTurn?: number;
+  /** Aldeas founded with a Guarida de Contrabandistas, away from the routes of the player. */
+  readonly villagesSmuggled?: number;
   readonly resources: ResourceHand;
   readonly tideTokens: number;
   readonly maneuverCards: readonly ManeuverCard[];

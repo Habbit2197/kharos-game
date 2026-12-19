@@ -14,7 +14,14 @@ export interface EnclaveDef {
   readonly effect: string;
 }
 
-export const ENCLAVE_TYPES: readonly EnclaveType[] = ['market', 'fortress', 'shipyard'];
+export const ENCLAVE_TYPES: readonly EnclaveType[] = ['market', 'fortress', 'shipyard', 'smugglers'];
+
+/** Cards more that an Astillero collects from a coastal tile. */
+export const SHIPYARD_COAST_BONUS = 1;
+/** Most Astillero cards that one player collects on a roll, however many coastal tiles pay (Infinity: no cap). */
+export const SHIPYARD_MAX_BONUS_PER_ROLL = Infinity;
+/** Aldeas that a Guarida de Contrabandistas lets its owner found without a route that reaches them, in the whole match. */
+export const SMUGGLED_VILLAGES = 1;
 
 export const ENCLAVES: Readonly<Record<EnclaveType, EnclaveDef>> = {
   market: {
@@ -33,7 +40,13 @@ export const ENCLAVES: Readonly<Record<EnclaveType, EnclaveDef>> = {
     name: 'Astillero',
     shortName: 'Astillero',
     withArticle: 'un Astillero',
-    effect: 'Cobra 1 recurso más de cada loseta de costa que toca. Tus rutas y navíos cuestan 1 Teca menos.',
+    effect: 'Cobra 1 recurso más de cada loseta de costa que toca.',
+  },
+  smugglers: {
+    name: 'Guarida de Contrabandistas',
+    shortName: 'Guarida',
+    withArticle: 'una Guarida de Contrabandistas',
+    effect: 'Una vez por partida, funda una Aldea sin que llegue ninguna de tus rutas (respetando la distancia).',
   },
 };
 
@@ -126,6 +139,11 @@ export function isCoastalHex(board: GameBoard, hexId: string): boolean {
   );
 }
 
+/** What an Astillero adds when `hex` comes up: only on the coast. */
+export function getShipyardBonus(board: GameBoard, hex: HexTile, building: Building): number {
+  return building.enclave === 'shipyard' && isCoastalHex(board, hex.id) ? SHIPYARD_COAST_BONUS : 0;
+}
+
 /** Cards that a building collects when `hex` comes up, with its enclave and the tide. */
 export function getProductionYield(
   state: Pick<GameState, 'board'> & TideClock,
@@ -134,15 +152,25 @@ export function getProductionYield(
 ): number {
   return (
     getHexYield(hex, building.type) +
-    (building.enclave === 'shipyard' && isCoastalHex(state.board, hex.id) ? 1 : 0) +
+    getShipyardBonus(state.board, hex, building) +
     (hex.terrain === 'ore' && isTide(state, 'volcanic_fever') ? 1 : 0)
   );
 }
 
-/** Roads and ships cost 1 Teca less with trade winds or a shipyard. Both together, no more. */
-export function isTimberSpared(
-  state: Pick<GameState, 'buildings'> & TideClock,
+/** Roads and ships cost 1 Teca less while the trade winds blow. */
+export function isTimberSpared(state: TideClock): boolean {
+  return isTide(state, 'trade_winds');
+}
+
+/** Whether the player can still found an Aldea of contraband, away from their routes. */
+export function canSmuggle(
+  state: Pick<GameState, 'buildings' | 'players'>,
   playerId: string,
 ): boolean {
-  return isTide(state, 'trade_winds') || hasEnclave(state, playerId, 'shipyard');
+  const player = state.players.find((p) => p.id === playerId);
+  return (
+    player !== undefined &&
+    (player.villagesSmuggled ?? 0) < SMUGGLED_VILLAGES &&
+    hasEnclave(state, playerId, 'smugglers')
+  );
 }

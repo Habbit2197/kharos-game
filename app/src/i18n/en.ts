@@ -1,3 +1,4 @@
+import { MERCHANT_BANK_RATIO, MERCHANT_DEALS_PER_TURN } from '../core/captains.ts';
 import type { Dictionary } from './es.ts';
 
 type Value = string | number;
@@ -36,8 +37,11 @@ export const en: Dictionary = {
     merchant: {
       name: 'The Merchant',
       title: 'Lord of Fleets',
-      shortBadge: 'Bank 3:1',
-      description: 'Your generic trades with the bank are always 3:1, from the start of the match.',
+      shortBadge: `Bank ${MERCHANT_BANK_RATIO}:1 ×${MERCHANT_DEALS_PER_TURN}`,
+      description:
+        MERCHANT_DEALS_PER_TURN === 1
+          ? `Once per turn, one trade with the bank costs you only ${MERCHANT_BANK_RATIO}:1. Your other trades go at 4:1, as for everyone.`
+          : `Each turn, ${MERCHANT_DEALS_PER_TURN} trades with the bank cost you only ${MERCHANT_BANK_RATIO}:1. The rest go at 4:1, as for everyone.`,
     },
     forger: {
       name: 'The Forger',
@@ -82,7 +86,13 @@ export const en: Dictionary = {
       name: 'Shipyard',
       shortName: 'Shipyard',
       withArticle: 'a Shipyard',
-      effect: 'Collects 1 more resource from each coastal tile it touches. Your routes and ships cost 1 Teak less.',
+      effect: 'Collects 1 more resource from each coastal tile it touches.',
+    },
+    smugglers: {
+      name: 'Smugglers’ Den',
+      shortName: 'Den',
+      withArticle: 'a Smugglers’ Den',
+      effect: 'Once per match, found a Village that none of your routes reaches (keeping the distance).',
     },
   },
   tides: {
@@ -310,7 +320,8 @@ export const en: Dictionary = {
     fortress: (a: Value) => `Protects ${a} here`,
     shipyard: (a: Value) => `Improves ${a} here`,
     shipyardNone: 'No coast here: it would add nothing',
-    shipyardRoutes: 'No coast here: it only makes routes cheaper',
+    smugglers: 'Once per match: a Village with no route that reaches it',
+    smugglersAgain: 'You already have one: another gives no more contraband',
     title: 'Specialise your citadel',
     cancel: 'Cancel upgrade',
   },
@@ -573,7 +584,7 @@ export const en: Dictionary = {
     expansionNote: 'Four isles split by channels. Launch ships (1 Teak and 1 Hemp) towards the outer ones, where the Obsidian Islets give 1 resource of your choice, and keep an eye on the Corsair Ship.',
     obsidian: 'Obsidian Isles',
     obsidianHint: 'Enclaves and tides',
-    obsidianNote: (tideTurns: Value) => `Every citadel specialises as a Guild, a Fortress or a Shipyard, and the tide changes the rules every ${tideTurns} turns.`,
+    obsidianNote: (tideTurns: Value) => `Every citadel specialises as a Guild, a Fortress, a Shipyard or a Den, and the tide changes the rules every ${tideTurns} turns.`,
     classic: 'Classic Voyage',
     classicHint: 'The time-honoured rules',
     classicNote: 'Plain citadels and waters that are always calm.',
@@ -701,7 +712,7 @@ export const en: Dictionary = {
     shipsText: 'With this expansion everyone starts on the main isles. Ships travel along water edges and leave from a village, a citadel or another ship of yours; where they touch land you can found. They count for the Grand Trade Route, which only passes from route to ship through a village or citadel of yours.',
     islets: 'Routes & Corsairs: Obsidian Islets',
     isletsText: 'There are two, on the outer isles. When their number comes up, each village or citadel touching them gives 1 resource of its owner’s choice.',
-    enclavesIntro: 'In the “Obsidian Isles” style, when you upgrade a village you choose what your citadel will be. All three are worth 2 VP, produce double and cost the same.',
+    enclavesIntro: 'In the “Obsidian Isles” style, when you upgrade a village you choose what your citadel will be. All four are worth 2 VP, produce double and cost the same.',
     tidesIntro: (tideTurns: Value) => `The tide changes every ${tideTurns} turns, counting everyone’s, always in this order:`,
     classicNote: '“Classic Voyage” is played without enclaves or tides.',
     route: 'Route',
@@ -951,6 +962,9 @@ export const en: Dictionary = {
   },
   game: {
     place: (piece: Value) => `Place your ${piece}`,
+    smuggleReady: 'Contraband ready',
+    smuggleHint: 'Contraband ready: you can found it where none of your routes reaches (once per match).',
+    smuggleHere: 'Smuggled Village here? It spends your Den',
     here: (piece: Value) => `${piece} here?`,
     turnOf: (name: Value) => `${name}’s turn`,
     builds: (name: Value) => `${name} builds`,

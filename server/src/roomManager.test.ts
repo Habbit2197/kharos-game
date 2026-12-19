@@ -3,6 +3,7 @@ import {
   createEmptyHand,
   getLegalPirateHexIds,
   getLegalRoadEdges,
+  getLegalSettlementVertices,
   getLegalSetupRoadEdges,
   getLegalSetupSettlementVertices,
   getLegalShipEdges,
@@ -1109,10 +1110,24 @@ describe('Islas de Obsidiana rooms', () => {
         });
         expect(traded.stateBySocketId.get('sock-1')!.players[0].resources).toEqual(hand({ ore: 1 }));
       } else if (enclave === 'shipyard') {
+        // No discount on routes any more: a route costs its Teca and its Piedra
         give('p1', { brick: 1 });
+        expect(getLegalRoadEdges(room.gameState)).toEqual([]);
+        give('p1', { wood: 1, brick: 1 });
         const [edgeId] = getLegalRoadEdges(room.gameState);
         const built = manager.handlePlayerAction(code, 'p1', { type: 'build_road', edgeId });
         expect(built.stateBySocketId.get('sock-1')!.roads[edgeId]).toBe('p1');
+      } else if (enclave === 'smugglers') {
+        // One Aldea where no route of p1 reaches, and everybody reads it in the log
+        give('p1', { wood: 1, brick: 1, sheep: 1, wheat: 1 });
+        const far = getLegalSettlementVertices(room.gameState).find(
+          (id) => !room.gameState.board.verticesById[id].adjacentEdgeIds.some((e) => room.gameState.roads[e] === 'p1'),
+        )!;
+        const built = manager.handlePlayerAction(code, 'p1', { type: 'build_settlement', vertexId: far });
+        const seen = built.stateBySocketId.get('sock-2')!;
+        expect(seen.buildings[far]).toEqual({ ownerId: 'p1', type: 'settlement' });
+        expect(seen.players[0].villagesSmuggled).toBe(1);
+        expect(seen.logs.some((log) => /Aldea de contrabando/.test(log.message))).toBe(true);
       } else {
         give('p1', { wood: 1 }, { phase: 'MOVE_ROBBER' });
         const sheltered = room.gameState.board.verticesById[vertexId].adjacentHexIds.find(
@@ -1368,7 +1383,7 @@ describe('maneuver cards online', () => {
       const { manager, runNext, code, give } = hostWithCards(61, ruleset);
       give(['knight', 'road_building', 'year_of_plenty', 'monopoly', 'victory_point']);
       for (let i = 0; i < 5; i++) manager.handlePlayerAction(code, 'p1', { type: 'buy_maneuver' });
-      let seen = manager.getRoomSnapshot(code) && (manager as unknown as Internal).rooms.get(code)!.gameState;
+      let seen = (manager as unknown as Internal).rooms.get(code)!.gameState;
       const cards = seen.players[0].maneuverCards;
       expect(cards.map((c) => c.type)).toEqual([
         'knight',

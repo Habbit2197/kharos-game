@@ -30,6 +30,10 @@ import {
   rollDice,
   SEAT_PRESETS,
   tradeWithBank,
+  buildSettlement,
+  getCaptainAbilityStatus,
+  getLegalSettlementVertices,
+  MERCHANT_BANK_RATIO,
 } from './gameEngine.ts';
 import { DEFAULT_GAME_OPTIONS, getBoardSize, NEW_MATCH_OPTIONS, normalizeGameOptions } from './gameOptions.ts';
 import { generateBoard, isSeaEdge } from './hexMath.ts';
@@ -38,6 +42,7 @@ import {
   getProductionYield,
   getTideStatus,
   isCoastalHex,
+  canSmuggle,
   isHexBlockedByRobber,
   TIDE_TURNS,
 } from './obsidianRules.ts';
@@ -346,7 +351,7 @@ describe('enclaves', () => {
       }
     });
 
-    it('spares the Teca of roads and ships', () => {
+    it('no longer spares the Teca of roads and ships: only the Vientos Alisios do', () => {
       const base = setUp({ archipelago: true });
       const edge = base.board.edges.find(
         (e) =>
@@ -357,13 +362,13 @@ describe('enclaves', () => {
       const at = (enclave: EnclaveType, cards: Partial<ResourceHand>) =>
         withHand({ ...base, buildings: { [edge.vertexIds[0]]: citadel('p1', enclave) } }, 'p1', cards);
 
-      expect(getLegalRoadEdges(at('market', { brick: 1 }))).toEqual([]);
-      expect(() => buildShip(at('market', { sheep: 1 }), edge.id)).toThrow('Recursos insuficientes');
-      const road = getLegalRoadEdges(at('shipyard', { brick: 1 }))[0];
-      expect(buildRoad(at('shipyard', { brick: 1 }), road).players[0].resources).toEqual(hand({}));
-      expect(buildShip(at('shipyard', { sheep: 1, wood: 1 }), edge.id).players[0].resources).toEqual(
-        hand({ wood: 1 }),
-      );
+      expect(getLegalRoadEdges(at('shipyard', { brick: 1 }))).toEqual([]);
+      expect(() => buildShip(at('shipyard', { sheep: 1 }), edge.id)).toThrow('Recursos insuficientes');
+      // Turn 7: the Vientos Alisios blow for everyone
+      const windy = (cards: Partial<ResourceHand>) => ({ ...at('market', cards), turnSequence: 7 });
+      const road = getLegalRoadEdges(windy({ brick: 1 }))[0];
+      expect(buildRoad(windy({ brick: 1 }), road).players[0].resources).toEqual(hand({}));
+      expect(buildShip(windy({ sheep: 1, wood: 1 }), edge.id).players[0].resources).toEqual(hand({ wood: 1 }));
     });
   });
 });
@@ -477,19 +482,26 @@ describe('bots', () => {
         ids.filter((id) => isCoastalHex(board, id)).reduce((sum, id) => sum + pips(id), 0);
       return worth(b.adjacentHexIds) - worth(a.adjacentHexIds);
     });
-    expect(pick(byCoast[0].id)).toBe('shipyard');
+    // On an empty board every site is out of reach of its routes: the Guarida tempts it first
+    expect(pick(byCoast[0].id)).toBe('smugglers');
+    // Once its contraband is spent, the best coast calls for an Astillero
+    const smuggled = { players: base.players.map((p) => (p.id === 'p1' ? { ...p, villagesSmuggled: 1 } : p)) };
+    expect(pick(byCoast[0].id, smuggled)).toBe('shipyard');
 
-    // Inland, with the Teca already spared by another Astillero, there is nothing to launch
+    // Inland, an Astillero has nothing to collect
     const inland = board.vertices.find((v) => v.adjacentHexIds.every((id) => !isCoastalHex(board, id)))!;
     const buildings = {
       [byCoast[0].id]: citadel('p1', 'shipyard'),
       [inland.id]: { ownerId: 'p1', type: 'settlement' } as const,
     };
-    expect(pick(inland.id, { buildings })).not.toBe('shipyard');
-    // And a second Lonja would be useless
-    expect(
-      pick(inland.id, { buildings: { ...buildings, [byCoast.at(-1)!.id]: citadel('p1', 'market') } }),
-    ).toBe('fortress');
+    expect(pick(inland.id, { buildings, ...smuggled })).not.toBe('shipyard');
+    // And a second Lonja or a second Guarida would be useless
+    const both = {
+      ...buildings,
+      [byCoast.at(-1)!.id]: citadel('p1', 'market'),
+      [byCoast.at(-3)!.id]: citadel('p1', 'smugglers'),
+    };
+    expect(pick(inland.id, { buildings: both })).toBe('fortress');
   });
 
   it('say which enclave they build, and only where there are enclaves', () => {
@@ -552,5 +564,120 @@ describe('bots', () => {
     }
     expect([...built].sort()).toEqual([...ENCLAVE_TYPES].sort());
     expect(tides.size).toBe(4);
+  });
+});
+
+describe('El Mercader', () => {
+  it('trades once a turn at 3:1 with the bank, the rest at 4:1, and again next turn', () => {
+    let state = withHand(setUp({ captainId: 'merchant' }), 'p1', { wood: 20 });
+    expect(MERCHANT_BANK_RATIO).toBe(3);
+    expect(getPlayerTradeRatio(state, 'p1', 'wood')).toBe(3);
+    state = tradeWithBank(state, 'wood', 'ore');
+    expect(state.players[0].resources.wood).toBe(17);
+    expect(state.lastCaptainAbility?.captainId).toBe('merchant');
+    expect(getCaptainAbilityStatus(state, state.players[0])).toBe('used_turn');
+    expect(getPlayerTradeRatio(state, 'p1', 'wood')).toBe(4);
+    state = tradeWithBank(state, 'wood', 'ore');
+    expect(state.players[0].resources.wood).toBe(13);
+
+    // Next turn of his: 3:1 again
+    for (let i = 0; i < 3; i++) state = { ...endTurn(state), phase: 'MAIN_ACTION' };
+    expect(state.activePlayerIndex).toBe(0);
+    expect(getPlayerTradeRatio(state, 'p1', 'wood')).toBe(3);
+    expect(getCaptainAbilityStatus(state, state.players[0])).toBe('available');
+  });
+
+  it('keeps his deal when a dock already gives him as much', () => {
+    const base = setUp({ captainId: 'merchant' });
+    const generic = base.board.ports.find((p) => p.ratio === 3)!;
+    const docked = withHand(
+      { ...base, buildings: { [generic.vertexIds[0]]: { ownerId: 'p1', type: 'settlement' } } },
+      'p1',
+      { wood: 6 },
+    );
+    const after = tradeWithBank(docked, 'wood', 'ore');
+    expect(after.players[0].captainUsedOnTurn).toBeUndefined();
+    expect(getPlayerTradeRatio(after, 'p1', 'wood')).toBe(3);
+  });
+});
+
+describe('Guarida de Contrabandistas', () => {
+  /** p1 with a route on the board, a Guarida far from it and enough for an Aldea. */
+  function smuggler(withDen = true) {
+    const base = setUp();
+    const [route] = base.board.edges;
+    const home = route.vertexIds[0];
+    const far = base.board.vertices.find(
+      (v) =>
+        !v.adjacentVertexIds.includes(home) &&
+        v.id !== home &&
+        v.adjacentEdgeIds.every((id) => id !== route.id) &&
+        !route.vertexIds.includes(v.id),
+    )!;
+    const denAt = base.board.vertices.find(
+      (v) =>
+        v.id !== far.id &&
+        v.id !== home &&
+        !v.adjacentVertexIds.includes(far.id) &&
+        !v.adjacentVertexIds.includes(home) &&
+        !route.vertexIds.includes(v.id) &&
+        v.adjacentVertexIds.every((id) => !route.vertexIds.includes(id)),
+    )!;
+    const state: GameState = withHand(
+      {
+        ...base,
+        roads: { [route.id]: 'p1' },
+        buildings: { [denAt.id]: citadel('p1', withDen ? 'smugglers' : 'market') },
+      },
+      'p1',
+      { wood: 2, brick: 2, sheep: 2, wheat: 2 },
+    );
+    return { state, home, far: far.id, route };
+  }
+
+  it('lets its owner found one Aldea that no route reaches, keeping the distance', () => {
+    const { state, far, home } = smuggler();
+    expect(canSmuggle(state, 'p1')).toBe(true);
+    const legal = getLegalSettlementVertices(state);
+    expect(legal).toContain(far);
+    expect(legal).toContain(home);
+    // The distance rule still holds
+    const crowded = { ...state, buildings: { ...state.buildings, [state.board.verticesById[far].adjacentVertexIds[0]]: { ownerId: 'p2', type: 'settlement' as const } } };
+    expect(getLegalSettlementVertices(crowded)).not.toContain(far);
+
+    const after = buildSettlement(state, far);
+    expect(after.buildings[far]).toEqual({ ownerId: 'p1', type: 'settlement' });
+    expect(after.players[0].villagesSmuggled).toBe(1);
+    expect(after.logs.some((log) => /Aldea de contrabando/.test(log.message))).toBe(true);
+    // Once per match: the next ones need a route again
+    expect(canSmuggle(after, 'p1')).toBe(false);
+    const legalAfter = getLegalSettlementVertices(after);
+    expect(legalAfter).toContain(home);
+    expect(legalAfter.every((id) => id === home || state.board.verticesById[id].adjacentEdgeIds.some((e) => after.roads[e] === 'p1'))).toBe(true);
+  });
+
+  it('does not spend the contraband on an Aldea that a route reaches', () => {
+    const { state, home } = smuggler();
+    const after = buildSettlement(state, home);
+    expect(after.players[0].villagesSmuggled).toBeUndefined();
+    expect(canSmuggle(after, 'p1')).toBe(true);
+  });
+
+  it('needs the Guarida: without it the Aldea must be on a route', () => {
+    const { state, far } = smuggler(false);
+    expect(canSmuggle(state, 'p1')).toBe(false);
+    expect(getLegalSettlementVertices(state)).not.toContain(far);
+    expect(() => buildSettlement(state, far)).toThrow(/conectarse a una de tus rutas/);
+  });
+
+  it('can be chosen when a village becomes a citadel', () => {
+    const base = setUp();
+    const vertexId = base.board.vertices[10].id;
+    const state = withHand(
+      { ...base, buildings: { [vertexId]: { ownerId: 'p1', type: 'settlement' } } },
+      'p1',
+      { wheat: 2, ore: 3 },
+    );
+    expect(buildCity(state, vertexId, 'smugglers').buildings[vertexId]).toEqual(citadel('p1', 'smugglers'));
   });
 });

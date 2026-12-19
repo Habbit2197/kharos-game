@@ -35,6 +35,7 @@ export type GameIconName =
   | 'market'
   | 'fortress'
   | 'shipyard'
+  | 'smugglers'
   | 'waves'
   | 'wind'
   | 'volcano'
@@ -74,6 +75,7 @@ const PATHS: Readonly<Record<GameIconName, string>> = {
   market: 'M4 10 5.500 4h13L20 10 M4 10a2.700 2.700 0 0 0 5.300 0 2.700 2.700 0 0 0 5.400 0 2.700 2.700 0 0 0 5.300 0 M5.500 13v7h13v-7 M10 20v-4.500h4V20',
   fortress: 'M3 20V6h2v2h2V6h2v5h6V6h2v2h2V6h2v14Z M12 13.500l-2 1v2q0 1.500 2 2.500 2-1 2-2.500v-2Z',
   shipyard: 'M3 14h15l-2.500 5.500h-9Z M20 20V3L9 6 M20 8l-5-3.500 M9.500 6v5',
+  smugglers: 'M3 20c0-8 4-13.500 9-13.500S21 12 21 20 M8.500 20v-4.500a3.500 3.500 0 0 1 7 0V20 M9 17h6 M12 6.500V3 M12 3l2.500 1.500L12 6',
   waves: 'M3 8c1.500-1.500 3-1.500 4.500 0s3 1.500 4.500 0 3-1.500 4.500 0 3 1.500 4.500 0 M3 13c1.500-1.500 3-1.500 4.500 0s3 1.500 4.500 0 3-1.500 4.500 0 3 1.500 4.500 0 M3 18c1.500-1.500 3-1.500 4.500 0s3 1.500 4.500 0 3-1.500 4.500 0 3 1.500 4.500 0',
   wind: 'M3 9h11a2.700 2.700 0 1 0-2.500-3.700 M3 13h15.500a2.500 2.500 0 1 1-2.300 3.500 M3 17h8a2.100 2.100 0 1 1-2 2.800',
   volcano: 'M3 20 9 10h6l6 10Z M9 10l2 3 1.500-1.500L15 14V10 M12 7V3 M8.500 7 7 4.500 M15.500 7 17 4.500',
@@ -118,6 +120,7 @@ export function getLogIcon(message: string): GameIconName {
   if (m.includes('lonja')) return 'market';
   if (m.includes('fortaleza')) return 'fortress';
   if (m.includes('astillero')) return 'shipyard';
+  if (m.includes('guarida') || m.includes('contrabando')) return 'smugglers';
   if (m.includes('niebla')) return 'compass';
   if (m.includes('descart')) return 'discard';
   if (m.includes('robó') || m.includes('corsario') || m.includes('vigía')) return 'corsair';

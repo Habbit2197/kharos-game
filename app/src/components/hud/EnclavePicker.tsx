@@ -31,11 +31,10 @@ function describeSite(state: GameState, vertexId: string, enclave: EnclaveType):
       const coast = hexIds.filter(
         (id) => isCoastalHex(state.board, id) && state.board.hexesById[id].numberToken !== null,
       ).length;
-      if (coast > 0) return t.enclavePicker.shipyard(tiles(coast));
-      return hasEnclave(state, playerId, 'shipyard')
-        ? t.enclavePicker.shipyardNone
-        : t.enclavePicker.shipyardRoutes;
+      return coast > 0 ? t.enclavePicker.shipyard(tiles(coast)) : t.enclavePicker.shipyardNone;
     }
+    case 'smugglers':
+      return hasEnclave(state, playerId, 'smugglers') ? t.enclavePicker.smugglersAgain : t.enclavePicker.smugglers;
   }
 }
 
