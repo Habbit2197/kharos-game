@@ -5817,3 +5817,52 @@
     animation: none;
   }
 }
+
+/* The maneuvers button: how many cards, and a glow when one can be played */
+.maneuvers-btn {
+  position: relative;
+}
+
+.top-btn-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--crimson, #a3122a);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+.maneuvers-btn.has-playable {
+  border-color: rgba(110, 231, 183, 0.8);
+  box-shadow: 0 0 0 2px rgba(110, 231, 183, 0.25), 0 0 14px rgba(110, 231, 183, 0.45);
+  animation: maneuverGlow 1.8s ease-in-out infinite;
+}
+
+@keyframes maneuverGlow {
+  50% {
+    box-shadow: 0 0 0 2px rgba(110, 231, 183, 0.45), 0 0 22px rgba(110, 231, 183, 0.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maneuvers-btn.has-playable {
+    animation: none;
+  }
+}
+
+/* A Vigía played: red glow for everyone */
+.card-reveal.is-knight .card-reveal-card {
+  filter: drop-shadow(0 18px 26px rgba(5, 3, 1, 0.75)) drop-shadow(0 0 26px rgba(239, 68, 68, 0.6));
+}
+
+.card-reveal.is-knight .card-reveal-caption {
+  border-bottom-color: #ef4444;
+}

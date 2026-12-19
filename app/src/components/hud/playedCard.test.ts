@@ -31,7 +31,8 @@ describe('played card reveal', () => {
   });
 
   it('stays quiet about other cards and moves', () => {
-    const before = holding('road_building');
+    // With a route of hers on the board, so that the card has somewhere to lay the free ones
+    const before = { ...holding('road_building'), roads: { [base.board.edges[0].id]: 'p1' } };
     expect(findPlayedCard(before, playManeuverCard(before, 'c1'))).toBeNull();
     const rolling: GameState = { ...base, phase: 'ROLL_DICE' };
     expect(findPlayedCard(rolling, rollDice(rolling))).toBeNull();

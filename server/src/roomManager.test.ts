@@ -1332,3 +1332,95 @@ describe('coming back to a started match', () => {
     }
   });
 });
+
+describe('maneuver cards online', () => {
+  type Internal = { rooms: Map<string, { gameState: GameState }> };
+
+  /** Host + 2 bots with a turn limit, the host in MAIN_ACTION with the cards for every buy. */
+  function hostWithCards(seed: number, ruleset?: GameOptions['ruleset']) {
+    const timed = createTimedManager(seed);
+    const { manager, runNext } = timed;
+    const { room } = manager.createRoom('sock-1', 'Elena', 3, undefined, {
+      turnLimitSeconds: 60,
+      ...(ruleset ? { ruleset } : {}),
+    });
+    manager.addBot(room.code, 'p1', 'apprentice');
+    manager.addBot(room.code, 'p1', 'apprentice');
+    manager.startGame(room.code, 'p1');
+    runUntilHostMainAction(runNext, room.code);
+    const internal = (manager as unknown as Internal).rooms.get(room.code)!;
+    const give = (deck: GameState['maneuverDeck']) => {
+      const s = internal.gameState;
+      internal.gameState = {
+        ...s,
+        maneuverDeck: deck,
+        players: s.players.map((p, i) =>
+          i === 0 ? { ...p, resources: hand({ sheep: 9, wheat: 9, ore: 9, wood: 4, brick: 4 }) } : p,
+        ),
+      };
+    };
+    return { ...timed, code: room.code, give, internal };
+  }
+
+  it.each(['classic', 'obsidian'] as const)(
+    'buys every kind, refuses it the same turn, and plays it on the next one (%s)',
+    (ruleset) => {
+      const { manager, runNext, code, give } = hostWithCards(61, ruleset);
+      give(['knight', 'road_building', 'year_of_plenty', 'monopoly', 'victory_point']);
+      for (let i = 0; i < 5; i++) manager.handlePlayerAction(code, 'p1', { type: 'buy_maneuver' });
+      let seen = manager.getRoomSnapshot(code) && (manager as unknown as Internal).rooms.get(code)!.gameState;
+      const cards = seen.players[0].maneuverCards;
+      expect(cards.map((c) => c.type)).toEqual([
+        'knight',
+        'road_building',
+        'year_of_plenty',
+        'monopoly',
+        'victory_point',
+      ]);
+      // Bought this turn: not yet
+      expect(() =>
+        manager.handlePlayerAction(code, 'p1', { type: 'play_maneuver', cardId: cards[0].id }),
+      ).toThrow(/mismo turno/);
+      // The deck is out of cards: buying says so
+      expect(() => manager.handlePlayerAction(code, 'p1', { type: 'buy_maneuver' })).toThrow(/No quedan/);
+
+      manager.handlePlayerAction(code, 'p1', { type: 'end_turn' });
+      // Bots play, then the host rolls and is back in MAIN_ACTION
+      let state = runUntilHostMainAction(runNext, code);
+      expect(state.maneuverPlayedThisTurn).toBe(false);
+      const byType = (type: string) => state.players[0].maneuverCards.find((c) => c.type === type)!;
+
+      const before = state.players[0].resources.wheat;
+      state = manager
+        .handlePlayerAction(code, 'p1', {
+          type: 'play_maneuver',
+          cardId: byType('year_of_plenty').id,
+          resources: ['wheat', 'wheat'],
+        })
+        .stateBySocketId.get('sock-1')!;
+      expect(state.players[0].resources.wheat).toBe(before + 2);
+      expect(state.maneuverPlayedThisTurn).toBe(true);
+      // One per turn
+      expect(() =>
+        manager.handlePlayerAction(code, 'p1', {
+          type: 'play_maneuver',
+          cardId: byType('monopoly').id,
+          resource: 'wood',
+        }),
+      ).toThrow(/una Carta de Maniobra por turno/);
+
+      // Next turn: the flag is reset and the Vigía moves the corsair
+      manager.handlePlayerAction(code, 'p1', { type: 'end_turn' });
+      state = runUntilHostMainAction(runNext, code);
+      expect(state.maneuverPlayedThisTurn).toBe(false);
+      state = manager
+        .handlePlayerAction(code, 'p1', { type: 'play_maneuver', cardId: byType('knight').id })
+        .stateBySocketId.get('sock-1')!;
+      expect(state.phase).toBe('MOVE_ROBBER');
+      expect(state.players[0].knightsPlayed).toBe(1);
+
+      seen = (manager as unknown as Internal).rooms.get(code)!.gameState;
+      expect(seen.players[0].maneuverCards.filter((c) => c.played)).toHaveLength(2);
+    },
+  );
+});

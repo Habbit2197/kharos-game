@@ -1004,7 +1004,11 @@ export function App() {
         ? BOT_STEP_AFTER_ACTIVITY_MS
         : BOT_STEP_MS;
     if (activity) setBotActivity(activity);
-    if (card) setPlayedCard(card);
+    if (card) {
+      setPlayedCard(card);
+      // The Vigía is the one card that moves the corsair: everyone hears it
+      if (card.type === 'knight') playCorsairAlert();
+    }
     if (prev && gameState) {
       const bought = findBoughtManeuver(prev, gameState, viewerId);
       if (bought) pushStage({ kind: 'maneuver', key: bought.key, event: bought });
@@ -1864,6 +1868,9 @@ export function App() {
     return legalCityVerticesCount === 0;
   };
 
+  const maneuversInHand = hudPlayer.maneuverCards.filter((c) => !c.played).length;
+  const canPlayManeuver = isMyTurn && getPlayableManeuverCards(gameState).length > 0;
+
   const tradeRatios = getPlayerTradeRatios(gameState, hudPlayer.id);
   const canTradeWithBankOrTide =
     getTradeableBankResources(hudPlayer.resources, tradeRatios).length > 0 ||
@@ -1949,13 +1956,15 @@ export function App() {
 
           <button
             type="button"
-            className={`top-btn ${isCardsOpen ? 'is-active' : ''}`}
+            className={`top-btn maneuvers-btn ${isCardsOpen ? 'is-active' : ''} ${
+              canPlayManeuver ? 'has-playable' : ''
+            }`}
             onClick={() => {
               setIsLogOpen(false);
               setIsCardsOpen((prev) => !prev);
             }}
             aria-expanded={isCardsOpen}
-            aria-label={t.game.cardsLabel}
+            aria-label={t.game.maneuversButton(maneuversInHand, canPlayManeuver)}
             title={t.game.cardsTitle}
           >
             <svg
@@ -1973,7 +1982,8 @@ export function App() {
               <path d="M9 8h6" />
               <path d="M9 12h6" />
             </svg>
-            <span className="top-btn-label">{t.game.cards}</span>
+            <span className="top-btn-label">{t.cardsPanel.maneuvers}</span>
+            {maneuversInHand > 0 && <span className="top-btn-badge">{maneuversInHand}</span>}
           </button>
 
           <button

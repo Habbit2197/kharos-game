@@ -1448,6 +1448,15 @@ export function getTradeableBankResources(
   );
 }
 
+/** Free routes a Construcción de Rutas would give right now; 0 when there is nowhere to lay them. */
+export function getRoadBuildingSlots(state: GameState): number {
+  if (state.phase !== 'MAIN_ACTION') return 0;
+  const active = getActivePlayer(state);
+  const legalCount = getLegalRoadEdges(state, false).length + getLegalShipEdges(state, false).length;
+  const { roadsLeft, shipsLeft } = getPlayerPieceCounts(state, active.id);
+  return Math.min(2, legalCount, state.board.isArchipelago ? roadsLeft + shipsLeft : roadsLeft);
+}
+
 export function getPlayableManeuverCards(state: GameState): ManeuverCard[] {
   if (state.maneuverPlayedThisTurn) {
     return [];
@@ -1464,6 +1473,9 @@ export function getPlayableManeuverCards(state: GameState): ManeuverCard[] {
       return false;
     }
     if (state.phase === 'ROLL_DICE' && card.type !== 'knight') {
+      return false;
+    }
+    if (card.type === 'road_building' && getRoadBuildingSlots(state) === 0) {
       return false;
     }
     return true;
@@ -2509,26 +2521,21 @@ function resolveManeuverCard(
   }
 
   if (card.type === 'road_building') {
+    // Without anywhere to lay a route the card would be wasted: it stays in the hand
+    const freeSlots = getRoadBuildingSlots(state);
+    if (freeSlots === 0) {
+      throw new Error('No tienes dónde trazar rutas gratis: guarda la carta para más adelante.');
+    }
     const nextPlayers = updatePlayer(state.players, active.id, markPlayed);
     const tempState: GameState = {
       ...state,
       players: nextPlayers,
       maneuverPlayedThisTurn: true,
     };
-    const legalCount =
-      getLegalRoadEdges(tempState, false).length + getLegalShipEdges(tempState, false).length;
-    const { roadsLeft, shipsLeft } = getPlayerPieceCounts(tempState, active.id);
-    const freeSlots = Math.min(
-      2,
-      legalCount,
-      state.board.isArchipelago ? roadsLeft + shipsLeft : roadsLeft,
-    );
     const logUpdate = appendLog(
       tempState,
       active,
-      freeSlots > 0
-        ? `Jugó ${MANEUVER_LABELS.road_building} (${freeSlots} ruta(s) gratis).`
-        : `Jugó ${MANEUVER_LABELS.road_building} (sin aristas libres).`,
+      `Jugó ${MANEUVER_LABELS.road_building} (${freeSlots} ruta(s) gratis).`,
     );
     return {
       ...tempState,

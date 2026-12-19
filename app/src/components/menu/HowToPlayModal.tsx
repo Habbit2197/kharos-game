@@ -10,6 +10,7 @@ import {
   LONGEST_ROAD_BONUS_VP,
   LONGEST_ROAD_MIN_LENGTH,
   MANEUVER_COST,
+  MANEUVER_DECK_COUNTS,
   MAX_CITIES_PER_PLAYER,
   MAX_ROADS_PER_PLAYER,
   MAX_SETTLEMENTS_PER_PLAYER,
@@ -28,6 +29,7 @@ import { getMissingMedal } from '../../utils/achievements.ts';
 import { playUiTap } from '../../utils/soundEffects.ts';
 import { CaptainEmblem } from '../CaptainEmblem.tsx';
 import { GameIcon } from '../hud/GameIcons.tsx';
+import { MANEUVER_TYPE_ORDER, mapCardTypeToVisual } from '../hud/maneuverInfo.ts';
 import type { GameIconName } from '../hud/GameIcons.tsx';
 import { TIDE_ICONS } from '../hud/tideIcons.ts';
 import { ResourceIcon } from '../ResourceIcon.tsx';
@@ -35,13 +37,14 @@ import { RESOURCE_META } from '../resourceMeta.ts';
 import { CAPTAINS, ENCLAVES, TIDES } from '../../i18n/game.ts';
 import { getT, useT } from '../../i18n/index.ts';
 
-type GuideTab = 'goal' | 'turn' | 'obsidian' | 'costs' | 'corsair' | 'captains';
+type GuideTab = 'goal' | 'turn' | 'obsidian' | 'costs' | 'maneuvers' | 'corsair' | 'captains';
 
 const TABS: readonly { readonly id: GuideTab; readonly label: string; readonly icon: GameIconName }[] = [
   { id: 'goal', get label() { return getT().guide.tabGoal; }, icon: 'trophy' },
   { id: 'turn', get label() { return getT().guide.tabTurn; }, icon: 'dice' },
   { id: 'obsidian', get label() { return getT().guide.tabEnclaves; }, icon: 'waves' },
   { id: 'costs', get label() { return getT().guide.tabCosts; }, icon: 'port' },
+  { id: 'maneuvers', get label() { return getT().cardsPanel.maneuvers; }, icon: 'card' },
   { id: 'corsair', get label() { return getT().guide.tabCorsair; }, icon: 'corsair' },
   { id: 'captains', get label() { return getT().guide.tabCaptains; }, icon: 'helm' },
 ];
@@ -189,6 +192,28 @@ function GuideContent({ tab }: { readonly tab: GuideTab }) {
             ))}
           </li>
         </ul>
+      );
+    case 'maneuvers':
+      return (
+        <>
+          <p>{t.cardsPanel.maneuversIntro}</p>
+          <p>
+            <Cost cost={MANEUVER_COST} />
+          </p>
+          <ul>
+            {MANEUVER_TYPE_ORDER.map((type) => (
+              <Row
+                key={type}
+                icon={<GameIcon name={type === 'knight' ? 'shield' : type === 'victory_point' ? 'trophy' : 'card'} size={18} />}
+                title={getT().gameCard[mapCardTypeToVisual(type)]}
+                aside={`×${MANEUVER_DECK_COUNTS[type]}`}
+              >
+                {t.cardsPanel.help[type]}
+              </Row>
+            ))}
+          </ul>
+          <p>{t.guide.maneuversWhere}</p>
+        </>
       );
     case 'corsair':
       return (

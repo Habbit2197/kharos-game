@@ -29,7 +29,7 @@ export function CardReveal({ card, onDone }: { readonly card: PlayedCard; readon
 
   const face = FACES[card.type];
   return createPortal(
-    <div className="card-reveal" style={{ '--chip-color': card.playerColor } as React.CSSProperties}>
+    <div className={`card-reveal is-${card.type === 'knight' ? 'knight' : 'card'}`} style={{ '--chip-color': card.playerColor } as React.CSSProperties}>
       <div className="card-reveal-card" inert>
         <GameCard variant="maneuver" maneuverKind={face.kind} flipped={isFlipped} size="lg" />
       </div>

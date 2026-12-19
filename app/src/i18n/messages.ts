@@ -48,7 +48,7 @@ export const MESSAGES: readonly (readonly [es: string, en: string])[] = [
   ['Adquirió una Carta de Maniobra.', 'Bought a Maneuver Card.'],
   ['Jugó Vigía. Debe mover {x}.', 'Played Lookout. Must move {x}.'],
   ['Jugó Construcción de Rutas ({n} ruta(s) gratis).', 'Played Route Building ({n} free route(s)).'],
-  ['Jugó Construcción de Rutas (sin aristas libres).', 'Played Route Building (no free edges).'],
+  ['No tienes dónde trazar rutas gratis: guarda la carta para más adelante.', 'You have nowhere to lay free routes: keep the card for later.'],
   ['Jugó Abundancia: obtuvo {x}.', 'Played Plenty: got {x}.'],
   ['Jugó Monopolio sobre {x} (recibió {n}).', 'Played Monopoly on {x} (received {n}).'],
   // Log: trade

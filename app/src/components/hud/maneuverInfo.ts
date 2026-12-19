@@ -1,6 +1,7 @@
 import {
   canAfford,
   getActivePlayer,
+  getRoadBuildingSlots,
   isBuildPhase,
   MANEUVER_COST,
 } from '../../core/gameEngine.ts';
@@ -40,6 +41,7 @@ export const MANEUVER_TYPE_ORDER: readonly ManeuverCardType[] = [
  * - bought_this_turn: cards wait for the turn after they were bought (but El Astrónomo)
  * - roll_first: before the dice only the Vigía can be played
  * - wrong_phase: the table is busy (corsair, discards, special build…)
+ * - no_route_space: Construcción de Rutas with nowhere to lay a route (kept, not wasted)
  */
 export type ManeuverPlayBlocker =
   | 'not_your_turn'
@@ -47,7 +49,8 @@ export type ManeuverPlayBlocker =
   | 'already_played'
   | 'bought_this_turn'
   | 'roll_first'
-  | 'wrong_phase';
+  | 'wrong_phase'
+  | 'no_route_space';
 
 export function getManeuverPlayBlocker(
   state: GameState,
@@ -62,6 +65,7 @@ export function getManeuverPlayBlocker(
     return 'bought_this_turn';
   }
   if (state.phase === 'ROLL_DICE' && card.type !== 'knight') return 'roll_first';
+  if (card.type === 'road_building' && getRoadBuildingSlots(state) === 0) return 'no_route_space';
   return null;
 }
 
