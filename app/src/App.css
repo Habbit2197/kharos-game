@@ -5211,3 +5211,449 @@
   min-height: 44px;
   width: 100%;
 }
+
+/* =========================================================
+   CARDS AND MANEUVERS PANEL: a responsive grid of big cards
+   ========================================================= */
+.modal-card.cards-panel {
+  max-width: min(1180px, 100%);
+  max-height: calc(100dvh - 32px);
+  padding: 16px 14px;
+  overflow: hidden;
+}
+
+.cards-panel .modal-header h2 {
+  font-size: clamp(1.25rem, 1rem + 0.8vw, 1.7rem);
+}
+
+.cards-panel-body {
+  display: grid;
+  gap: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 4px 6px;
+  margin: 0 -4px;
+}
+
+.cards-panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(201, 162, 83, 0.25);
+  border-radius: 14px;
+  background: rgba(10, 6, 3, 0.35);
+  min-width: 0;
+}
+
+.cards-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cards-panel-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: clamp(1.15rem, 1rem + 0.4vw, 1.4rem);
+  color: #f6dfa0;
+}
+
+.cards-panel-chip {
+  padding: 2px 10px;
+  border: 1px solid rgba(201, 162, 83, 0.45);
+  border-radius: 999px;
+  background: #120c07;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #f3e6c4;
+}
+
+.cards-panel-intro,
+.cards-panel-empty,
+.cards-panel-note {
+  margin: 0;
+  font-size: clamp(0.86rem, 0.8rem + 0.2vw, 0.98rem);
+  line-height: 1.4;
+  color: #d9c9a3;
+}
+
+.cards-panel-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cards-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 104px), 1fr));
+  justify-items: center;
+}
+
+.cards-grid .game-card-lg {
+  width: 100%;
+  max-width: var(--card-max, 176px);
+}
+
+.resource-grid,
+.cost-grid {
+  --card-min: 92px;
+  --card-max: 150px;
+}
+
+.maneuver-grid {
+  --card-min: 150px;
+  --card-max: 190px;
+  align-items: start;
+}
+
+.maneuver-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 8px;
+  border: 1px solid rgba(201, 162, 83, 0.22);
+  border-radius: 12px;
+  background: rgba(20, 13, 7, 0.65);
+  text-align: center;
+}
+
+.maneuver-tile.is-playable {
+  border-color: rgba(110, 231, 183, 0.55);
+  box-shadow: 0 0 0 1px rgba(110, 231, 183, 0.25), 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+/* The Vigía stands out: it is the card that moves the corsair and builds the army */
+.maneuver-tile.is-knight {
+  border-color: rgba(248, 113, 113, 0.65);
+  background: linear-gradient(180deg, rgba(76, 29, 36, 0.75), rgba(20, 13, 7, 0.75));
+}
+
+.maneuver-tile-card {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.maneuver-copies {
+  position: absolute;
+  top: -6px;
+  right: 4px;
+  min-width: 30px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--crimson, #a3122a);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 800;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.maneuver-help {
+  margin: 0;
+  font-size: clamp(0.82rem, 0.78rem + 0.15vw, 0.92rem);
+  line-height: 1.35;
+  color: #efe2c0;
+}
+
+.maneuver-play-btn,
+.maneuver-buy-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid rgba(110, 231, 183, 0.6);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1f6b50, #134733);
+  color: #f0fff8;
+  font-size: 0.98rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.maneuver-play-btn {
+  width: 100%;
+}
+
+.maneuver-play-btn:disabled,
+.maneuver-buy-btn:disabled {
+  border-color: rgba(148, 163, 184, 0.3);
+  background: rgba(30, 24, 18, 0.9);
+  color: #a99d84;
+  cursor: not-allowed;
+}
+
+.maneuver-reason {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.3;
+  color: #f5c98b;
+}
+
+.maneuver-buy-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.maneuver-buy-bar .maneuver-reason {
+  flex-basis: 100%;
+}
+
+.maneuver-cost {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.maneuver-cost .cost-chip {
+  font-size: 0.95rem;
+}
+
+.cost-chip.is-missing {
+  outline: 2px solid rgba(248, 113, 113, 0.8);
+}
+
+.captain-panel-card {
+  display: flex;
+  justify-content: center;
+}
+
+.captain-panel-card .game-card {
+  width: min(100%, 300px);
+}
+
+@media (min-width: 900px) {
+  .cards-panel-body {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    grid-template-areas:
+      'maneuvers captain'
+      'maneuvers resources'
+      'maneuvers costs';
+    align-items: start;
+  }
+
+  .cards-panel-section.is-maneuvers {
+    grid-area: maneuvers;
+  }
+
+  .cards-panel-section.is-captain {
+    grid-area: captain;
+  }
+
+  .cards-panel-section:nth-child(2) {
+    grid-area: resources;
+  }
+
+  .cards-panel-section:nth-child(4) {
+    grid-area: costs;
+  }
+
+  .resource-grid {
+    --card-min: 80px;
+  }
+
+  .cost-grid {
+    --card-min: 96px;
+  }
+
+  .captain-panel-card .game-card {
+    width: min(100%, 260px);
+  }
+}
+
+@media (min-width: 1400px) {
+  .maneuver-grid {
+    --card-min: 170px;
+    --card-max: 210px;
+  }
+}
+
+/* =========================================================
+   DESKTOP HUD: wider side columns, a hand of big cards
+   ========================================================= */
+@media (min-width: 900px) and (min-height: 560px) {
+  :root {
+    --side-left: clamp(210px, 16vw, 300px);
+    --side-right: clamp(340px, 25vw, 480px);
+  }
+
+  .top-bar {
+    height: 62px;
+  }
+
+  .top-btn {
+    height: 40px;
+    padding: 0 14px;
+    font-size: 0.9rem;
+  }
+
+  .top-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .player-pill,
+  .captain-hud-pill,
+  .vp-pill {
+    font-size: 0.9rem;
+  }
+
+  /* Hand: one card per resource, in a grid of three (3 + 2 centred) */
+  .card-fan {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 14px 10px;
+    padding: 10px 4px 4px;
+    min-height: 0;
+    --fan-spread: 0;
+  }
+
+  .card-fan .game-card-fan,
+  .card-fan .game-card-fan:not(:first-child) {
+    grid-column: span 2;
+    justify-self: center;
+    width: 100%;
+    max-width: 150px;
+    margin-left: 0;
+  }
+
+  .card-fan .game-card-fan:nth-child(4) {
+    grid-column: 2 / span 2;
+  }
+
+  .card-fan .game-card-fan:hover ~ .game-card-fan {
+    translate: none;
+  }
+
+  .card-fan .game-card-fan:hover,
+  .card-fan .game-card-fan.is-elevated {
+    transform: translateY(-6px) scale(1.06) perspective(420px) rotateX(var(--tilt-x, 0deg))
+      rotateY(var(--tilt-y, 0deg));
+  }
+
+  .action-btn {
+    min-height: 74px;
+    padding: 10px 8px;
+  }
+
+  .action-title {
+    font-size: 1rem;
+  }
+
+  .action-stock,
+  .quick-trade-btn,
+  .quick-trade-btn small {
+    font-size: 0.86rem;
+  }
+
+  .cost-chip {
+    padding: 2px 8px;
+    font-size: 0.9rem;
+  }
+
+  .cost-chip svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .primary-cta-btn {
+    height: 60px;
+    font-size: 1.1rem;
+  }
+
+  /* Navigators on the left */
+  .score-chip,
+  .team-chips .score-chip {
+    padding: 10px 12px;
+  }
+
+  .score-name {
+    font-size: 1rem;
+  }
+
+  .score-stats {
+    font-size: 0.86rem;
+  }
+
+  .score-vp {
+    font-size: 1.9rem;
+  }
+
+  .log-ticker-row {
+    font-size: 0.86rem;
+  }
+
+  .phase-bar {
+    max-width: 420px;
+  }
+
+  .phase-bar-text strong {
+    font-size: 1.15rem;
+  }
+
+  .phase-bar-text small,
+  .phase-bar-hint {
+    font-size: 0.84rem;
+  }
+}
+
+/* Short desktop windows: all five cards in one row */
+@media (min-width: 900px) and (min-height: 560px) and (max-height: 760px) {
+  .card-fan {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .card-fan .game-card-fan,
+  .card-fan .game-card-fan:not(:first-child),
+  .card-fan .game-card-fan:nth-child(4) {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 520px) {
+  .maneuver-grid {
+    --card-min: 132px;
+    --card-max: 150px;
+    gap: 10px;
+  }
+
+  .maneuver-tile {
+    padding: 8px 6px;
+  }
+
+  .maneuver-help {
+    font-size: 0.8rem;
+  }
+}
+
+@media (min-width: 900px) {
+  .resource-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .cost-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1600px) {
+  .modal-card.cards-panel {
+    max-width: 1460px;
+  }
+}

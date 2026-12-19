@@ -3,7 +3,6 @@ import { CaptainEmblem } from './components/CaptainEmblem.tsx';
 import { DiceRoller } from './components/DiceRoller.tsx';
 import type { DiceRollResult } from './components/DiceRoller.tsx';
 import { GameCard } from './components/GameCard.tsx';
-import type { CostCardType, ManeuverKind } from './components/GameCard.tsx';
 import { HexBoard } from './components/HexBoard.tsx';
 import type {
   BoardSelection,
@@ -32,6 +31,7 @@ import { TideIndicator, TideSheet } from './components/hud/TideIndicator.tsx';
 import { TIDE_ICONS } from './components/hud/tideIcons.ts';
 import { TurnClock } from './components/hud/TurnClock.tsx';
 import { CardReveal } from './components/hud/CardReveal.tsx';
+import { CardsPanel } from './components/hud/CardsPanel.tsx';
 import { findPlayedCard } from './components/hud/playedCard.ts';
 import type { PlayedCard } from './components/hud/playedCard.ts';
 import { ReactionBubble, ReactionPicker } from './components/hud/Reactions.tsx';
@@ -69,7 +69,6 @@ import {
   buildSettlement,
   buildShip,
   buyManeuverCard,
-  canAfford,
   chooseIsletResource,
   CITY_COST,
   confirmPlayerTrade,
@@ -100,7 +99,6 @@ import {
   getTradeableBankResources,
   isBuildPhase,
   isMatchWinner,
-  MANEUVER_COST,
   movePirate,
   moveRobber,
   placeSetupRoad,
@@ -133,8 +131,6 @@ import {
 import type {
   EnclaveType,
   GameState,
-  ManeuverCard,
-  ManeuverCardType,
   PlayerConfig,
   PlayerState,
   ResourceType,
@@ -231,13 +227,6 @@ const BOT_STEP_AFTER_ACTIVITY_MS = 900;
 /** Beat after a bot plays a card, while it is being shown. */
 const BOT_STEP_AFTER_CARD_MS = 1700;
 
-const COST_CARD_ORDER: readonly CostCardType[] = [
-  'route',
-  'port',
-  'citadel',
-  'maneuver',
-];
-
 const FAN_LAYOUT: readonly {
   readonly rotateDeg: number;
   readonly offsetY: number;
@@ -248,29 +237,6 @@ const FAN_LAYOUT: readonly {
   { rotateDeg: 3.5, offsetY: 2.5 },
   { rotateDeg: 7, offsetY: 7 },
 ];
-
-function mapCardTypeToVisual(type: ManeuverCardType): ManeuverKind {
-  switch (type) {
-    case 'knight':
-      return 'corsair';
-    case 'road_building':
-      return 'tradewind';
-    case 'year_of_plenty':
-      return 'chart';
-    case 'monopoly':
-      return 'monopoly';
-    case 'victory_point':
-      return 'expedition';
-  }
-}
-
-const MANEUVER_TITLES: Readonly<Record<ManeuverCardType, string>> = {
-  get knight() { return getT().game.lookout; },
-  get victory_point() { return getT().game.expedition; },
-  get road_building() { return getT().game.routeBuilding; },
-  get year_of_plenty() { return getT().game.plenty; },
-  get monopoly() { return getT().game.monopoly; },
-};
 
 /**
  * Who is "looking at the screen": online it is the socket's player; locally it is
@@ -351,241 +317,6 @@ const PIECE_ICONS: Readonly<Record<Exclude<BuildMode, null>, GameIconName>> = {
   settlement: 'port',
   city: 'citadel',
 };
-
-function CardAndManeuverModal({
-  state,
-  viewerPlayer,
-  isMyTurn,
-  onBuyManeuver,
-  onPlayManeuver,
-  onClose,
-}: {
-  readonly state: GameState;
-  readonly viewerPlayer: GameState['players'][number];
-  readonly isMyTurn: boolean;
-  readonly onBuyManeuver: () => void;
-  readonly onPlayManeuver: (
-    card: ManeuverCard,
-    options?: {
-      readonly resources?: readonly [ResourceType, ResourceType];
-      readonly resource?: ResourceType;
-    },
-  ) => void;
-  readonly onClose: () => void;
-}) {
-  const t = useT();
-  const [previewFlipped, setPreviewFlipped] = useState(false);
-  const [pickingForCard, setPickingForCard] = useState<ManeuverCard | null>(null);
-  const [pickResA, setPickResA] = useState<ResourceType>('wood');
-  const [pickResB, setPickResB] = useState<ResourceType>('ore');
-
-  const canBuy =
-    isMyTurn &&
-    isBuildPhase(state.phase) &&
-    state.maneuverDeck.length > 0 &&
-    canAfford(viewerPlayer.resources, MANEUVER_COST);
-
-  const playableIds = new Set(
-    isMyTurn ? getPlayableManeuverCards(state).map((c) => c.id) : [],
-  );
-  const ownedUnplayed = viewerPlayer.maneuverCards.filter((c) => !c.played);
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal-card cards-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t.game.cardsLabel}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <h2>{t.game.deck(state.maneuverDeck.length)}</h2>
-          <button
-            type="button"
-            className="log-close-btn"
-            onClick={onClose}
-            aria-label={t.game.closeCards}
-          >
-            <GameIcon name="close" size={16} />
-          </button>
-        </div>
-
-        <div className="cards-modal-section">
-          <div className="maneuver-buy-row">
-            <span className="trade-label">
-              {t.game.hand(ownedUnplayed.length, viewerPlayer.knightsPlayed)}
-            </span>
-            <button
-              type="button"
-              className="top-btn flip-toggle-btn"
-              disabled={!canBuy}
-              onClick={onBuyManeuver}
-            >
-              {t.game.buyManeuver}
-            </button>
-          </div>
-
-          {ownedUnplayed.length > 0 ? (
-            <div className="owned-maneuver-list">
-              {ownedUnplayed.map((card) => {
-                const canPlay = playableIds.has(card.id);
-                const sameTurnLocked = 
-                  card.boughtOnTurn >= state.turnSequence && viewerPlayer.captainId !== 'astronomer';
-                return (
-                  <div key={card.id} className="owned-maneuver-item">
-                    <GameCard
-                      variant="maneuver"
-                      maneuverKind={mapCardTypeToVisual(card.type)}
-                      flipped
-                      size="sm"
-                    />
-                    <span className="owned-maneuver-name">
-                      {MANEUVER_TITLES[card.type]}
-                    </span>
-                    {card.type !== 'victory_point' ? (
-                      <button
-                        type="button"
-                        className="top-btn"
-                        disabled={!canPlay}
-                        onClick={() => {
-                          if (
-                            card.type === 'year_of_plenty' ||
-                            card.type === 'monopoly'
-                          ) {
-                            setPickingForCard(card);
-                          } else {
-                            onPlayManeuver(card);
-                            onClose();
-                          }
-                        }}
-                      >
-                        {canPlay
-                          ? t.game.play
-                          : sameTurnLocked
-                            ? t.game.nextTurn
-                            : t.game.blocked}
-                      </button>
-                    ) : (
-                      <span className="vp-hidden-tag">{t.game.hiddenCard}</span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="maneuver-showcase">
-              <div className="maneuver-controls">
-                <span className="trade-label">
-                  {t.game.flipHint}
-                </span>
-                <button
-                  type="button"
-                  className="top-btn flip-toggle-btn"
-                  onClick={() => {
-                    playCardFlip();
-                    setPreviewFlipped((p) => !p);
-                  }}
-                >
-                  {previewFlipped ? t.game.seeBack : t.game.flip}
-                </button>
-              </div>
-              <div className="maneuver-card-stage">
-                <GameCard
-                  variant="maneuver"
-                  maneuverKind="corsair"
-                  flipped={previewFlipped}
-                  size="lg"
-                  onClick={() => {
-                    playCardFlip();
-                    setPreviewFlipped((p) => !p);
-                  }}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-
-        {pickingForCard && (
-          <div className="maneuver-picker-box">
-            <strong>
-              {pickingForCard.type === 'year_of_plenty'
-                ? t.game.pickTwo
-                : t.game.pickMonopoly}
-            </strong>
-            <div className="trade-options">
-              {RESOURCE_ORDER.map((res) => (
-                <button
-                  key={res}
-                  type="button"
-                  className={`trade-chip ${pickResA === res ? 'is-selected' : ''}`}
-                  onClick={() => setPickResA(res)}
-                >
-                  <ResourceIcon resource={res} size={15} />
-                  <span>{RESOURCE_META[res].shortLabel}</span>
-                </button>
-              ))}
-            </div>
-            {pickingForCard.type === 'year_of_plenty' && (
-              <div className="trade-options">
-                {RESOURCE_ORDER.map((res) => (
-                  <button
-                    key={`b-${res}`}
-                    type="button"
-                    className={`trade-chip ${pickResB === res ? 'is-selected' : ''}`}
-                    onClick={() => setPickResB(res)}
-                  >
-                    <ResourceIcon resource={res} size={15} />
-                    <span>{RESOURCE_META[res].shortLabel}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="victory-actions">
-              <button
-                type="button"
-                className="primary-cta-btn cta-roll"
-                onClick={() => {
-                  onPlayManeuver(
-                    pickingForCard,
-                    pickingForCard.type === 'year_of_plenty'
-                      ? { resources: [pickResA, pickResB] }
-                      : { resource: pickResA },
-                  );
-                  setPickingForCard(null);
-                  onClose();
-                }}
-              >
-                {t.game.confirmManeuver}
-              </button>
-              <button
-                type="button"
-                className="top-btn victory-secondary-btn"
-                onClick={() => setPickingForCard(null)}
-              >
-                {t.game.cancel}
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="cards-modal-section">
-          <span className="trade-label">{t.game.costCards}</span>
-          <div className="cost-cards-grid">
-            {COST_CARD_ORDER.map((costType) => (
-              <GameCard
-                key={costType}
-                variant="cost"
-                costType={costType}
-                size="sm"
-              />
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function RobberStealModal({
   state,
@@ -780,6 +511,17 @@ export function App() {
   const botStepDelayRef = useRef(BOT_STEP_MS);
 
   useEffect(() => initOceanAmbience(), []);
+
+  // Development only (stripped from production builds): lets scripts set up a match to inspect
+  const localStateRef = useRef(localGameState);
+  localStateRef.current = localGameState;
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    (window as unknown as Record<string, unknown>).__kharosDev = {
+      getState: () => localStateRef.current,
+      setState: (next: GameState) => setLocalGameState(next),
+    };
+  }, []);
 
   const openAmbience = () => {
     playUiTap();
@@ -2725,10 +2467,17 @@ export function App() {
       )}
 
       {isCardsOpen && (
-        <CardAndManeuverModal
+        <CardsPanel
           state={gameState}
-          viewerPlayer={hudPlayer}
-          isMyTurn={isMyTurn}
+          viewer={hudPlayer}
+          captainStatus={
+            (hudPlayer.captainId === 'cartographer' && hudPlayer.captainRoadDiscountUsed) ||
+            (hudPlayer.captainId === 'forger' && hudPlayer.captainCityDiscountUsed)
+              ? t.game.usedMatch
+              : hudPlayer.captainId === 'shipowner' && hudPlayer.captainUsedOnTurn === gameState.turnSequence
+                ? t.game.usedTurn
+                : t.game.available
+          }
           onBuyManeuver={() => dispatchGameAction({ type: 'buy_maneuver' })}
           onPlayManeuver={(card, options) =>
             dispatchGameAction({

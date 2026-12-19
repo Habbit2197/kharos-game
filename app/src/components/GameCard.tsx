@@ -659,8 +659,9 @@ function ManeuverFrontArt({
         y="25"
         textAnchor="middle"
         fill="#3b260b"
-        fontSize="11"
+        fontSize={info.title.length > 16 ? 9.5 : 11}
         fontWeight="800"
+        {...(info.title.length > 19 ? { textLength: 128, lengthAdjust: 'spacingAndGlyphs' } : {})}
       >
         {info.title}
       </text>
@@ -717,7 +718,10 @@ function ManeuverFrontArt({
         )}
       </g>
 
-      <rect x="46" y="144" width="58" height="15" rx="7.5" fill="#291a08" />
+      {(() => {
+        const pill = Math.max(58, info.tag.length * 6.4 + 14);
+        return <rect x={75 - pill / 2} y="144" width={pill} height="15" rx="7.5" fill="#291a08" />;
+      })()}
       <text
         x="75"
         y="154.5"
