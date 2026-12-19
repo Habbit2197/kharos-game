@@ -125,7 +125,7 @@ export function getLogIcon(message: string): GameIconName {
   if (m.includes('islote')) return 'hand';
   if (m.includes('reclama') || m.includes('título') || m.includes('gana la partida')) return 'trophy';
   if (m.includes('ciudadela')) return 'citadel';
-  if (m.includes('puerto')) return 'port';
+  if (m.includes('aldea')) return 'port';
   if (m.includes('ruta')) return 'road';
   if (m.startsWith('cedió') || m.includes('intercamb') || m.includes('canje') || m.includes('oferta') || m.includes('contraofert')) return 'trade';
   if (m.includes('maniobra') || m.includes('jugó')) return 'card';

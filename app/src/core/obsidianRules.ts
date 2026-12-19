@@ -51,7 +51,7 @@ export const TIDES: Readonly<Record<TideId, { readonly name: string; readonly ef
   },
   volcanic_fever: {
     name: 'Fiebre Volcánica',
-    effect: 'Cada puerto o ciudadela cobra 1 Obsidiana más de los volcanes que producen.',
+    effect: 'Cada aldea o ciudadela cobra 1 Obsidiana más de los volcanes que producen.',
   },
   blockade: {
     name: 'Bloqueo de Corsarios',

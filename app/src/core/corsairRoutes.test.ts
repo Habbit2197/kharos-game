@@ -248,7 +248,7 @@ describe('Rutas y Corsarios: ships', () => {
     expect(getLegalShipEdges(state)).toContain(edgeIds[0]);
     expect(getLegalRoadEdges(state)).not.toContain(edgeIds[0]);
     expect(() => buildRoad(state, edgeIds[0])).toThrow();
-    expect(() => buildShip(state, edgeIds[1])).toThrow(/junto a un puerto/);
+    expect(() => buildShip(state, edgeIds[1])).toThrow(/junto a una aldea/);
 
     state = buildShip(state, edgeIds[0]);
     expect(state.ships).toEqual({ [edgeIds[0]]: 'p1' });

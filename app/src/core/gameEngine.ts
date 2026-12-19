@@ -1145,7 +1145,7 @@ export function createGameState(
         playerId: firstPlayer.id,
         playerName: firstPlayer.name,
         playerColor: firstPlayer.color,
-        message: `Comienza la exploración (Ronda 1) · ${CAPTAINS[firstPlayer.captainId].name}. Elige un vértice para tu primer puerto.`,
+        message: `Comienza la exploración (Ronda 1) · ${CAPTAINS[firstPlayer.captainId].name}. Elige un vértice para tu primera aldea.`,
       },
     ],
     nextLogId: 2,
@@ -1487,10 +1487,10 @@ export function placeSetupSettlement(
   vertexId: string,
 ): GameState {
   if (state.phase !== 'SETUP_ROUND_1' && state.phase !== 'SETUP_ROUND_2') {
-    throw new Error('Solo se puede colocar un puerto inicial durante la fase de preparación.');
+    throw new Error('Solo se puede colocar una aldea inicial durante la fase de preparación.');
   }
   if (state.setupStep !== 'SETTLEMENT') {
-    throw new Error('Ahora debes trazar una ruta adyacente a tu puerto.');
+    throw new Error('Ahora debes trazar una ruta adyacente a tu aldea.');
   }
   if (!checkDistanceRule(state.board, state.buildings, vertexId)) {
     throw new Error('Vértice inválido: debe estar libre y respetar la distancia mínima.');
@@ -1542,7 +1542,7 @@ export function placeSetupSettlement(
   const logUpdate = appendLog(
     state,
     active,
-    `Fundó puerto inicial (+1 PV).${gainedMsg}`,
+    `Fundó su aldea inicial (+1 PV).${gainedMsg}`,
   );
 
   const founded: GameState = {
@@ -1566,12 +1566,12 @@ export function placeSetupRoad(state: GameState, edgeId: string): GameState {
     throw new Error('Solo se puede colocar una ruta inicial durante la fase de preparación.');
   }
   if (state.setupStep !== 'ROAD' || !state.setupPendingVertexId) {
-    throw new Error('Primero debes fundar un puerto.');
+    throw new Error('Primero debes fundar una aldea.');
   }
 
   const legalEdges = getLegalSetupRoadEdges(state);
   if (!legalEdges.includes(edgeId)) {
-    throw new Error('La arista debe estar libre y ser adyacente al puerto recién fundado.');
+    throw new Error('La arista debe estar libre y ser adyacente a la aldea recién fundada.');
   }
 
   const active = getActivePlayer(state);
@@ -2261,7 +2261,7 @@ export function buildShip(state: GameState, edgeId: string): GameState {
     throw new Error('El Buque Corsario bloquea esas aguas.');
   }
   if (!canPlaceShip(state, edgeId, active.id)) {
-    throw new Error('El navío debe ir en agua libre, junto a un puerto u otro navío tuyo.');
+    throw new Error('El navío debe ir en agua libre, junto a una aldea, una ciudadela u otro navío tuyos.');
   }
 
   const launched: GameState = {
@@ -2280,20 +2280,20 @@ export function buildShip(state: GameState, edgeId: string): GameState {
 
 export function buildSettlement(state: GameState, vertexId: string): GameState {
   if (!isBuildPhase(state.phase)) {
-    throw new Error('Ahora no puedes fundar puertos.');
+    throw new Error('Ahora no puedes fundar aldeas.');
   }
   const active = getActivePlayer(state);
   if (!canAfford(active.resources, SETTLEMENT_COST)) {
-    throw new Error('Recursos insuficientes para fundar un puerto.');
+    throw new Error('Recursos insuficientes para fundar una aldea.');
   }
   if (getPlayerPieceCounts(state, active.id).settlementsLeft === 0) {
-    throw new Error(`Ya tienes ${MAX_SETTLEMENTS_PER_PLAYER} puertos en el tablero; amplía uno a Ciudadela.`);
+    throw new Error(`Ya tienes ${MAX_SETTLEMENTS_PER_PLAYER} aldeas en el tablero; amplía una a Ciudadela.`);
   }
   if (!checkDistanceRule(state.board, state.buildings, vertexId)) {
     throw new Error('El vértice debe estar libre y respetar la distancia mínima.');
   }
   if (!isVertexOnPlayerRoutes(state, vertexId, active.id)) {
-    throw new Error('El puerto debe conectarse a una de tus rutas.');
+    throw new Error('La aldea debe conectarse a una de tus rutas.');
   }
 
   const nextPlayers = updatePlayer(state.players, active.id, (player) => ({
@@ -2306,7 +2306,7 @@ export function buildSettlement(state: GameState, vertexId: string): GameState {
     },
   }));
 
-  const logUpdate = appendLog(state, active, 'Fundó un Puerto (+1 PV).');
+  const logUpdate = appendLog(state, active, 'Fundó una Aldea (+1 PV).');
 
   const withBuilding: GameState = {
     ...state,
@@ -2356,7 +2356,7 @@ export function buildCity(
   }
   const existing = state.buildings[vertexId];
   if (!existing || existing.ownerId !== active.id || existing.type !== 'settlement') {
-    throw new Error('Solo puedes ampliar uno de tus propios puertos.');
+    throw new Error('Solo puedes ampliar una de tus propias aldeas.');
   }
 
   const nextPlayers = updatePlayer(state.players, active.id, (player) => ({
@@ -2375,7 +2375,7 @@ export function buildCity(
     active,
     usesForgerDiscount
       ? `Erigió ${enclave ? ENCLAVES[enclave].withArticle : 'Ciudadela'} con habilidad de El Forjador (-1 Obsidiana, +1 PV).`
-      : `Amplió un Puerto a ${enclave ? ENCLAVES[enclave].name : 'Ciudadela'} (+1 PV).`,
+      : `Amplió una Aldea a ${enclave ? ENCLAVES[enclave].name : 'Ciudadela'} (+1 PV).`,
   );
 
   return applyVictoryCheck({

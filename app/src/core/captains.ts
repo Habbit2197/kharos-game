@@ -54,7 +54,7 @@ export const CAPTAINS: Readonly<Record<CaptainId, CaptainDef>> = {
     title: 'Maestro de Obsidiana',
     shortBadge: 'Ciudadela -1 Obs.',
     description:
-      'Una vez por partida, mejorar un Puerto a Ciudadela cuesta 1 de Obsidiana menos.',
+      'Una vez por partida, mejorar una Aldea a Ciudadela cuesta 1 de Obsidiana menos.',
     accentColor: '#c4b5fd',
   },
   lookout: {
@@ -72,7 +72,7 @@ export const CAPTAINS: Readonly<Record<CaptainId, CaptainDef>> = {
     title: 'Dueña de los Muelles',
     shortBadge: 'Muelle 2:1',
     description:
-      'Con un puerto en cualquier muelle, una vez por turno cambias cualquier recurso a 2:1.',
+      'Con una aldea en cualquier muelle, una vez por turno cambias cualquier recurso a 2:1.',
     accentColor: '#2dd4bf',
   },
   astronomer: {

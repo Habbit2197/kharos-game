@@ -79,7 +79,7 @@ describe('guided match', () => {
       const { state, titles, rolls, milestones } = followHints();
       expect(milestones).toEqual([1, 2, 3, 4]);
       expect(titles).toEqual(
-        expect.arrayContaining(['Funda tu primer puerto', 'Traza un camino', 'Tira los dados', 'Construye una ruta', 'Mueve el corsario']),
+        expect.arrayContaining(['Funda tu primera aldea', 'Traza un camino', 'Tira los dados', 'Construye una ruta', 'Mueve el corsario']),
       );
       // The only 7 is the player's second roll, and the corsair ends up off their islands
       expect(rolls.filter((r) => r.mine).map((r) => r.total === 7)).toEqual([false, true]);

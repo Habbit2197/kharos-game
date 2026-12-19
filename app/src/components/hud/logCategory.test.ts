@@ -25,7 +25,7 @@ describe('voyage log', () => {
     expect(getLogCategory('¡El Equipo Ámbar suma 16 PV y gana la partida!')).toBe('honour');
     expect(getLogCategory('Eligió 1 Teca en su Islote de Obsidiana.')).toBe('roll');
     expect(getLogCategory('Movió el Buque Corsario a otras aguas.')).toBe('corsair');
-    expect(getLogCategory('Amplió un Puerto a Fortaleza Costera (+1 PV).')).toBe('build');
+    expect(getLogCategory('Amplió una Aldea a Fortaleza Costera (+1 PV).')).toBe('build');
     expect(getLogCategory('Terminó su turno. Turno de Mateo.')).toBeNull();
     expect(getLogCategory('Cambia la marea: Bloqueo de Corsarios. Cambiar cuesta más.')).toBeNull();
   });

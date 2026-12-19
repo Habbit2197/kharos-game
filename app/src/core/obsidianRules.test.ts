@@ -169,12 +169,12 @@ describe('enclaves', () => {
       expect(built.players[0].victoryPoints).toBe(2);
     }
     expect(buildCity(ready, vertexId, 'shipyard').logs[0].message).toBe(
-      'Amplió un Puerto a Astillero (+1 PV).',
+      'Amplió una Aldea a Astillero (+1 PV).',
     );
     // Nor can it change trade afterwards
     expect(() =>
       buildCity(withHand(buildCity(ready, vertexId, 'market'), 'p1', { wheat: 2, ore: 3 }), vertexId, 'fortress'),
-    ).toThrow('propios puertos');
+    ).toThrow('propias aldeas');
   });
 
   describe('Lonja Mercante', () => {
