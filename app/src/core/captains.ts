@@ -75,10 +75,10 @@ export const CAPTAINS: Readonly<Record<CaptainId, CaptainDef>> = {
   shipowner: {
     id: 'shipowner',
     name: 'La Armadora',
-    title: 'Dueña de los Muelles',
-    shortBadge: 'Muelle 2:1',
+    title: 'Dueña de los Puertos',
+    shortBadge: 'Puerto 2:1',
     description:
-      'Con una aldea en cualquier muelle, una vez por turno cambias cualquier recurso a 2:1.',
+      'Con una aldea o ciudadela en cualquier puerto comercial, una vez por turno cambias cualquier recurso a 2:1.',
     accentColor: '#2dd4bf',
   },
   astronomer: {

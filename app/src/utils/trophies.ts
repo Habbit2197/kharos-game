@@ -2,7 +2,7 @@ import { CAMPAIGN_CHAPTERS, countCompletedChapters } from '../core/campaign.ts';
 import type { CampaignProgress } from '../core/campaign.ts';
 import { getEffectiveVictoryPoints, getShips, isMatchWinner } from '../core/gameEngine.ts';
 import { getIslands } from '../core/hexMath.ts';
-import type { EnclaveType, GameState } from '../core/types.ts';
+import type { GameState } from '../core/types.ts';
 import type { UnlockedAchievements } from './achievements.ts';
 import type { PlayerRecord } from './playerStats.ts';
 import { getT } from '../i18n/index.ts';
@@ -32,7 +32,8 @@ export type FeatCounts = Readonly<Record<FeatId, number>>;
 
 export const NO_FEATS = Object.fromEntries(FEAT_IDS.map((id) => [id, 0])) as FeatCounts;
 
-const ALL_ENCLAVES: readonly EnclaveType[] = ['market', 'fortress', 'shipyard'];
+/** Different kinds of citadel, out of the four, that «Las tres enseñas» asks for in one match. */
+export const TRIO_KINDS = 3;
 export const SUMMIT_POINTS = 14;
 const FULL_CREW = 6;
 const ISLES = 4;
@@ -90,7 +91,7 @@ export function getMatchFeats(
   const isAlliance = me.teamId !== undefined;
   return {
     enclaves: enclaves.length,
-    trio: Number(ALL_ENCLAVES.every((id) => enclaves.includes(id))),
+    trio: Number(new Set(enclaves).size >= TRIO_KINDS),
     summit: Number(hasWon && getEffectiveVictoryPoints(me) >= SUMMIT_POINTS),
     ships: me.stats.shipsBuilt ?? 0,
     four_isles: Number(connectsFourIsles(state, playerId)),
@@ -156,8 +157,8 @@ export const TROPHIES: readonly TrophyDef[] = [
     goals: [1, 3, 8, 20],
     describe: (n) =>
       n === 1
-        ? getT().trophies.trioOnce
-        : getT().trophies.trioMany(n),
+        ? getT().trophies.trioOnce(TRIO_KINDS)
+        : getT().trophies.trioMany(n, TRIO_KINDS),
   },
   {
     id: 'summit',

@@ -147,6 +147,7 @@ describe('messages of the match and the server', () => {
       ['Propuso intercambio a todos los rivales: ofrece 1 Cáñamo por 1 Especias.', 'Proposed a trade to all rivals: offers 1 Hemp for 1 Spices.'],
       ['¡El Equipo Ámbar suma 16 PV y gana la partida!', 'Team Amber reaches 16 VP and wins the match!'],
       ['No existe ninguna sala con el código KXQZ.', 'There is no room with the code KXQZ.'],
+      ['Cambio 2:1 en sus puertos', '2:1 trade at their docks'],
     ];
     for (const [es, en] of cases) expect(translateMessage(es)).toBe(en);
   });

@@ -52,12 +52,17 @@ function withEnclaves(state: GameState, enclaves: readonly EnclaveType[], ownerI
 }
 
 describe('feats of a match', () => {
-  it('counts enclaves, and the trio only with one of each', () => {
+  it('counts enclaves, and the trio with any three different kinds of the four', () => {
     const twoKinds = withEnclaves(finished(4), ['market', 'market', 'fortress']);
     expect(getMatchFeats(twoKinds, 'p1', DAY)).toMatchObject({ enclaves: 3, trio: 0 });
     const allKinds = withEnclaves(finished(4), ['market', 'shipyard', 'fortress']);
     expect(getMatchFeats(allKinds, 'p1', DAY)).toMatchObject({ enclaves: 3, trio: 1 });
     expect(getMatchFeats(allKinds, 'p2', DAY)).toMatchObject({ enclaves: 0, trio: 0 });
+    // The Guarida counts as one of the three
+    const withDen = withEnclaves(finished(4), ['smugglers', 'shipyard', 'market']);
+    expect(getMatchFeats(withDen, 'p1', DAY)).toMatchObject({ enclaves: 3, trio: 1 });
+    const denTwice = withEnclaves(finished(4), ['smugglers', 'smugglers', 'fortress']);
+    expect(getMatchFeats(denTwice, 'p1', DAY)).toMatchObject({ trio: 0 });
   });
 
   it('counts building also in a defeat, but the summit and the night only in a win', () => {

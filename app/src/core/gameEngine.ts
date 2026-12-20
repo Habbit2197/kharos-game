@@ -2741,7 +2741,7 @@ export function tradeWithBank(
     lastCaptainAbility: usesDeal === 'merchant'
       ? captainEvent(state, active.id, 'merchant', `Cambio ${ratio}:1 del Mercader`)
       : usesDeal === 'dock'
-        ? captainEvent(state, active.id, 'shipowner', `Cambio ${ratio}:1 en sus muelles`)
+        ? captainEvent(state, active.id, 'shipowner', `Cambio ${ratio}:1 en sus puertos`)
         : state.lastCaptainAbility,
     ...logUpdate,
   };
