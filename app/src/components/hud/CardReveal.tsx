@@ -12,6 +12,8 @@ const FACES: Readonly<Record<RevealedCardType, { readonly kind: ManeuverKind; re
   knight: { kind: 'corsair', get name() { return getT().cards.lookout; } },
   monopoly: { kind: 'monopoly', get name() { return getT().cards.monopoly; } },
   year_of_plenty: { kind: 'chart', get name() { return getT().cards.plenty; } },
+  living_tide: { kind: 'springtide', get name() { return getT().cards.springtide; } },
+  obsidian_vein: { kind: 'vein', get name() { return getT().cards.vein; } },
 };
 
 /** A played card turns over in front of everyone. Render with `key={card.id}`. */

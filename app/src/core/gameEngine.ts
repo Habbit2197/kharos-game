@@ -105,22 +105,30 @@ export const SEAT_PRESETS: readonly PlayerConfig[] = [
   { id: 'p6', name: 'Bruno', color: PLAYER_COLORS.copper },
 ];
 
+/** 29 cards. */
 export const MANEUVER_DECK_COUNTS: Readonly<Record<ManeuverCardType, number>> = {
   knight: 14,
   victory_point: 5,
   road_building: 2,
   year_of_plenty: 2,
   monopoly: 2,
+  living_tide: 2,
+  obsidian_vein: 2,
 };
 
-/** 34 cards, so that five or six navigators do not run out of them. */
+/** 40 cards, so that five or six navigators do not run out of them: 3 of each progress card. */
 export const LARGE_MANEUVER_DECK_COUNTS: Readonly<Record<ManeuverCardType, number>> = {
   knight: 20,
   victory_point: 5,
   road_building: 3,
   year_of_plenty: 3,
   monopoly: 3,
+  living_tide: 3,
+  obsidian_vein: 3,
 };
+
+/** Most Tide Tokens that one Marea Viva gives. */
+export const LIVING_TIDE_MAX_TOKENS = 3;
 
 const RESOURCE_TYPES: readonly ResourceType[] = [
   'wood',
@@ -153,11 +161,15 @@ const MANEUVER_LABELS: Readonly<Record<ManeuverCardType, string>> = {
   road_building: 'Construcción de Rutas',
   year_of_plenty: 'Abundancia',
   monopoly: 'Monopolio',
+  living_tide: 'Marea Viva',
+  obsidian_vein: 'Filón de Obsidiana',
 };
 
 export interface PlayManeuverOptions {
   readonly resources?: readonly [ResourceType, ResourceType];
   readonly resource?: ResourceType;
+  /** The volcano of a Filón de Obsidiana. */
+  readonly hexId?: string;
 }
 
 export type PlayerTradeAction =
@@ -1515,6 +1527,57 @@ export function getRoadBuildingSlots(state: GameState): number {
   return Math.min(2, legalCount, state.board.isArchipelago ? roadsLeft + shipsLeft : roadsLeft);
 }
 
+/** Whether a vertex lies on the shore: one of its edges runs along the sea. */
+function isCoastalVertex(board: GameBoard, vertexId: string): boolean {
+  const vertex = board.verticesById[vertexId];
+  return (
+    vertex !== undefined &&
+    isLandVertex(board, vertex) &&
+    vertex.adjacentEdgeIds.some((edgeId) => isSeaEdge(board, board.edgesById[edgeId]))
+  );
+}
+
+/** Tide Tokens that a Marea Viva would give the player now: one per coastal Aldea or Ciudadela, up to 3. */
+export function getLivingTideTokens(state: GameState, playerId: string): number {
+  const coastal = Object.entries(state.buildings).filter(
+    ([vertexId, building]) => building.ownerId === playerId && isCoastalVertex(state.board, vertexId),
+  ).length;
+  return Math.min(LIVING_TIDE_MAX_TOKENS, coastal);
+}
+
+/** Obsidiana that a Filón de Obsidiana on `hexId` gives the player: their own buildings, as on a roll. */
+export function getObsidianVeinYield(state: GameState, playerId: string, hexId: string): number {
+  const hex = state.board.hexesById[hexId];
+  if (!hex) return 0;
+  let shipyardPaid = 0;
+  let total = 0;
+  for (const vertexId of hex.vertexIds) {
+    const building = state.buildings[vertexId];
+    if (!building || building.ownerId !== playerId) continue;
+    const bonus = getShipyardBonus(state.board, hex, building);
+    const granted = Math.max(0, Math.min(bonus, SHIPYARD_MAX_BONUS_PER_ROLL - shipyardPaid));
+    shipyardPaid += granted;
+    total += getProductionYield(state, hex, building) - bonus + granted;
+  }
+  return total;
+}
+
+/**
+ * Volcanoes where a Filón de Obsidiana can be played: the player has an Aldea or Ciudadela
+ * on them and the corsair does not block them (a Fortaleza Costera shelters them).
+ */
+export function getObsidianVeinHexIds(state: GameState, playerId: string): string[] {
+  return state.board.hexes
+    .filter(
+      (hex) =>
+        hex.terrain === 'ore' &&
+        !hex.isHidden &&
+        !isHexBlockedByRobber(state, hex.id) &&
+        getObsidianVeinYield(state, playerId, hex.id) > 0,
+    )
+    .map((hex) => hex.id);
+}
+
 export function getPlayableManeuverCards(state: GameState): ManeuverCard[] {
   if (state.maneuverPlayedThisTurn) {
     return [];
@@ -1534,6 +1597,12 @@ export function getPlayableManeuverCards(state: GameState): ManeuverCard[] {
       return false;
     }
     if (card.type === 'road_building' && getRoadBuildingSlots(state) === 0) {
+      return false;
+    }
+    if (card.type === 'living_tide' && getLivingTideTokens(state, active.id) === 0) {
+      return false;
+    }
+    if (card.type === 'obsidian_vein' && getObsidianVeinHexIds(state, active.id).length === 0) {
       return false;
     }
     return true;
@@ -2649,6 +2718,50 @@ function resolveManeuverCard(
       maneuverPlayedThisTurn: true,
       ...logUpdate,
     };
+  }
+
+  if (card.type === 'living_tide') {
+    // Without a coastal Aldea or Ciudadela the card would give nothing: it stays in the hand
+    const tokens = getLivingTideTokens(state, active.id);
+    if (tokens === 0) {
+      throw new Error('No tienes aldeas ni ciudadelas en la costa: guarda la carta para más adelante.');
+    }
+    const nextPlayers = updatePlayer(state.players, active.id, (player) => ({
+      ...markPlayed(player),
+      tideTokens: player.tideTokens + tokens,
+    }));
+    const logUpdate = appendLog(
+      state,
+      active,
+      `Jugó ${MANEUVER_LABELS.living_tide}: ${tokens} Ficha(s) de Marea por sus aldeas y ciudadelas en la costa.`,
+    );
+    return { ...state, players: nextPlayers, maneuverPlayedThisTurn: true, ...logUpdate };
+  }
+
+  if (card.type === 'obsidian_vein') {
+    const volcanoes = getObsidianVeinHexIds(state, active.id);
+    if (volcanoes.length === 0) {
+      throw new Error('No tienes ningún volcán que pueda producir: guarda la carta para más adelante.');
+    }
+    if (!options.hexId || !volcanoes.includes(options.hexId)) {
+      throw new Error('Elige un volcán con una aldea o ciudadela tuya que no bloquee el corsario.');
+    }
+    const hex = state.board.hexesById[options.hexId];
+    const amount = getObsidianVeinYield(state, active.id, hex.id);
+    const nextPlayers = updatePlayer(state.players, active.id, (player) => {
+      const base = markPlayed(player);
+      return {
+        ...base,
+        resources: addResource(base.resources, 'ore', amount),
+        stats: { ...base.stats, resourcesCollected: base.stats.resourcesCollected + amount },
+      };
+    });
+    const logUpdate = appendLog(
+      state,
+      active,
+      `Jugó ${MANEUVER_LABELS.obsidian_vein} en el volcán del ${hex.numberToken ?? '–'}: obtuvo ${amount} ${RESOURCE_LABELS.ore}.`,
+    );
+    return { ...state, players: nextPlayers, maneuverPlayedThisTurn: true, ...logUpdate };
   }
 
   // Monopoly: allies keep their cards

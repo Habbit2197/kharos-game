@@ -28,6 +28,8 @@ const MANEUVERS: Readonly<Record<string, string>> = {
   road_building: 'Construcción de Rutas',
   year_of_plenty: 'Abundancia',
   monopoly: 'Monopolio',
+  living_tide: 'Marea Viva',
+  obsidian_vein: 'Filón de Obsidiana',
 };
 const LEVELS: readonly BotLevel[] = ['apprentice', 'navigator', 'strategist'];
 const SPANISH = /[áéíóúñ¿¡«]|\b(el|la|los|las|de|del|que|con|para|una|su|PV|IA)\b/i;
@@ -149,6 +151,8 @@ describe('messages of the match and the server', () => {
       ['No existe ninguna sala con el código KXQZ.', 'There is no room with the code KXQZ.'],
       ['Pablo ha reclamado la plaza de Mateo (IA).', 'Pablo took over the seat of Mateo (AI).'],
       ['Cambio 2:1 en sus puertos', '2:1 trade at their docks'],
+      ['Jugó Filón de Obsidiana en el volcán del 8: obtuvo 3 Obsidiana.', 'Played Obsidian Vein on the volcano of 8: got 3 Obsidian.'],
+      ['Jugó Marea Viva: 2 Ficha(s) de Marea por sus aldeas y ciudadelas en la costa.', 'Played Spring Tide: 2 Tide Token(s) for their villages and citadels on the coast.'],
     ];
     for (const [es, en] of cases) expect(translateMessage(es)).toBe(en);
   });

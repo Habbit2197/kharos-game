@@ -34,6 +34,7 @@ export function CardsPanel({
   captainStatus,
   onBuyManeuver,
   onPlayManeuver,
+  onChooseVolcano,
   onClose,
 }: {
   readonly state: GameState;
@@ -42,6 +43,8 @@ export function CardsPanel({
   readonly captainStatus: string;
   readonly onBuyManeuver: () => void;
   readonly onPlayManeuver: (card: ManeuverCard, options?: PlayManeuverOptions) => void;
+  /** Filón de Obsidiana: the volcano is chosen on the board, among the valid ones. */
+  readonly onChooseVolcano: (card: ManeuverCard) => void;
   readonly onClose: () => void;
 }) {
   const t = useT();
@@ -57,6 +60,12 @@ export function CardsPanel({
     if (card.type === 'year_of_plenty' || card.type === 'monopoly') {
       playUiTap();
       setPicking(card);
+      return;
+    }
+    if (card.type === 'obsidian_vein') {
+      playUiTap();
+      onChooseVolcano(card);
+      onClose();
       return;
     }
     onPlayManeuver(card);

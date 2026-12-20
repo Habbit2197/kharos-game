@@ -126,3 +126,14 @@ describe('maneuver cards: playing', () => {
     ]);
   });
 });
+
+describe('maneuver cards: the new ones say why they wait', () => {
+  it('Marea Viva waits for something on the coast, Filón de Obsidiana for a volcano that can produce', () => {
+    const s = { ...mainAction([card('living_tide', 1), card('obsidian_vein', 1, 'vein')]), buildings: {} };
+    const me = s.players[0];
+    expect(getManeuverPlayBlocker(s, me, me.maneuverCards[0])).toBe('no_coast');
+    expect(getManeuverPlayBlocker(s, me, me.maneuverCards[1])).toBe('no_volcano');
+    expect(groupUnplayedManeuvers(me.maneuverCards).map((g) => g.type)).toEqual(['living_tide', 'obsidian_vein']);
+  });
+});
+

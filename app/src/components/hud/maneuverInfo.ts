@@ -1,6 +1,8 @@
 import {
   canAfford,
   getActivePlayer,
+  getLivingTideTokens,
+  getObsidianVeinHexIds,
   getRoadBuildingSlots,
   isBuildPhase,
   MANEUVER_COST,
@@ -21,6 +23,10 @@ export function mapCardTypeToVisual(type: ManeuverCardType): ManeuverKind {
       return 'monopoly';
     case 'victory_point':
       return 'expedition';
+    case 'living_tide':
+      return 'springtide';
+    case 'obsidian_vein':
+      return 'vein';
   }
 }
 
@@ -30,6 +36,8 @@ export const MANEUVER_TYPE_ORDER: readonly ManeuverCardType[] = [
   'road_building',
   'year_of_plenty',
   'monopoly',
+  'living_tide',
+  'obsidian_vein',
   'victory_point',
 ];
 
@@ -42,6 +50,8 @@ export const MANEUVER_TYPE_ORDER: readonly ManeuverCardType[] = [
  * - roll_first: before the dice only the Vigía can be played
  * - wrong_phase: the table is busy (corsair, discards, special build…)
  * - no_route_space: Construcción de Rutas with nowhere to lay a route (kept, not wasted)
+ * - no_coast: Marea Viva without any Aldea or Ciudadela on the coast (it would give nothing)
+ * - no_volcano: Filón de Obsidiana without a volcano of the player that can produce
  */
 export type ManeuverPlayBlocker =
   | 'not_your_turn'
@@ -50,7 +60,9 @@ export type ManeuverPlayBlocker =
   | 'bought_this_turn'
   | 'roll_first'
   | 'wrong_phase'
-  | 'no_route_space';
+  | 'no_route_space'
+  | 'no_coast'
+  | 'no_volcano';
 
 export function getManeuverPlayBlocker(
   state: GameState,
@@ -66,6 +78,8 @@ export function getManeuverPlayBlocker(
   }
   if (state.phase === 'ROLL_DICE' && card.type !== 'knight') return 'roll_first';
   if (card.type === 'road_building' && getRoadBuildingSlots(state) === 0) return 'no_route_space';
+  if (card.type === 'living_tide' && getLivingTideTokens(state, viewer.id) === 0) return 'no_coast';
+  if (card.type === 'obsidian_vein' && getObsidianVeinHexIds(state, viewer.id).length === 0) return 'no_volcano';
   return null;
 }
 

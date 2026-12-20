@@ -73,6 +73,8 @@ export type MultiplayerGameAction =
       readonly cardId: string;
       readonly resources?: readonly [ResourceType, ResourceType];
       readonly resource?: ResourceType;
+      /** The volcano of a Filón de Obsidiana. */
+      readonly hexId?: string;
     }
   | {
       readonly type: 'trade_bank';

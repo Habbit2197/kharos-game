@@ -151,7 +151,11 @@ export type ManeuverCardType =
   | 'victory_point'
   | 'road_building'
   | 'year_of_plenty'
-  | 'monopoly';
+  | 'monopoly'
+  /** Marea Viva: 1 Tide Token for each coastal Aldea or Ciudadela, up to 3. */
+  | 'living_tide'
+  /** Filón de Obsidiana: one volcano of the player produces for them alone. */
+  | 'obsidian_vein';
 
 export interface ManeuverCard {
   readonly id: string;

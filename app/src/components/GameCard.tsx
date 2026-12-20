@@ -10,7 +10,7 @@ import { getCaptainDef } from '../i18n/game.ts';
 import { getT, useT, withoutArticle } from '../i18n/index.ts';
 
 export type CostCardType = 'route' | 'port' | 'citadel' | 'maneuver';
-export type ManeuverKind = 'corsair' | 'tradewind' | 'chart' | 'monopoly' | 'expedition';
+export type ManeuverKind = 'corsair' | 'tradewind' | 'chart' | 'monopoly' | 'expedition' | 'springtide' | 'vein';
 
 export type GameCardProps =
   | {
@@ -161,6 +161,20 @@ const MANEUVER_INFO: Readonly<
     get effectLines() { return getT().maneuverEffects.expedition; },
     bgTop: '#4c3219',
     bgBottom: '#231509',
+  },
+  springtide: {
+    get title() { return getT().gameCard.springtide; },
+    get tag() { return getT().gameCard.springtideTag; },
+    get effectLines() { return getT().maneuverEffects.springtide; },
+    bgTop: '#1e3a8a',
+    bgBottom: '#0b1536',
+  },
+  vein: {
+    get title() { return getT().gameCard.vein; },
+    get tag() { return getT().gameCard.veinTag; },
+    get effectLines() { return getT().maneuverEffects.vein; },
+    bgTop: '#3b1f4f',
+    bgBottom: '#150a1f',
   },
 };
 
@@ -714,6 +728,33 @@ function ManeuverFrontArt({
         {kind === 'expedition' && (
           <g>
             <polygon points="0,-32 9,-10 32,-10 14,4 20,26 0,13 -20,26 -14,4 -32,-10 -9,-10" fill="#fbbf24" stroke="#fef3c7" strokeWidth="1.4" />
+          </g>
+        )}
+        {kind === 'springtide' && (
+          <g>
+            {/* Full moon over a rising swell, and the tide tokens it brings ashore */}
+            <circle cx="20" cy="-22" r="10" fill="#e0e7ff" stroke="#c7d2fe" strokeWidth="1" />
+            <circle cx="24" cy="-25" r="2.2" fill="#c7d2fe" />
+            <path d="M-44,2 Q-30,-14 -16,2 T12,2 T40,2 V26 H-44 Z" fill="#2563eb" opacity="0.85" />
+            <path d="M-44,10 Q-30,-4 -16,10 T12,10 T40,10" fill="none" stroke="#93c5fd" strokeWidth="2" strokeLinecap="round" />
+            <path d="M-44,18 Q-30,6 -16,18 T12,18 T40,18" fill="none" stroke="#bfdbfe" strokeWidth="1.4" strokeLinecap="round" opacity="0.8" />
+            {[-26, -12, 2].map((x, i) => (
+              <g key={x} transform={`translate(${x}, ${-18 + i * 4})`}>
+                <circle r="6" fill="#0e7490" stroke="#a5f3fc" strokeWidth="1.3" />
+                <path d="M-3,0 Q0,-3 3,0" fill="none" stroke="#a5f3fc" strokeWidth="1.2" />
+              </g>
+            ))}
+          </g>
+        )}
+        {kind === 'vein' && (
+          <g>
+            {/* A volcano split open by a seam of obsidian */}
+            <path d="M-40,26 L-12,-16 H12 L40,26 Z" fill="#44403c" stroke="#a8a29e" strokeWidth="1.2" />
+            <path d="M-12,-16 Q0,-10 12,-16 L8,-22 H-8 Z" fill="#f97316" opacity="0.9" />
+            <path d="M-6,-24 Q-10,-32 -4,-36 M4,-24 Q8,-30 4,-36" fill="none" stroke="#fdba74" strokeWidth="1.6" strokeLinecap="round" opacity="0.8" />
+            <path d="M-2,-14 L-8,0 L2,6 L-4,24" fill="none" stroke="#c084fc" strokeWidth="2.6" strokeLinejoin="round" />
+            <polygon points="10,4 18,-4 24,8 16,16" fill="#581c87" stroke="#e9d5ff" strokeWidth="1.2" />
+            <polygon points="-22,12 -15,6 -10,16 -18,20" fill="#6b21a8" stroke="#e9d5ff" strokeWidth="1" />
           </g>
         )}
       </g>

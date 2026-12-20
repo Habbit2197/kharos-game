@@ -7,6 +7,9 @@ import {
   getLegalSetupRoadEdges,
   getLegalSetupSettlementVertices,
   getLegalShipEdges,
+  getLivingTideTokens,
+  getObsidianVeinHexIds,
+  getObsidianVeinYield,
   getTotalResourceCards,
   TRADE_ACTION_TYPES,
 } from '../../app/src/core/gameEngine.ts';
@@ -1446,6 +1449,45 @@ describe('maneuver cards online', () => {
       expect(seen.players[0].maneuverCards.filter((c) => c.played)).toHaveLength(2);
     },
   );
+  it('plays Filón de Obsidiana on a chosen volcano and Marea Viva, one per turn', () => {
+    const { manager, runNext, code, internal } = hostWithCards(62, 'obsidian');
+    const s = internal.gameState;
+    // A free volcano vertex for a Ciudadela of the host, with the corsair elsewhere
+    const volcano = s.board.hexes.find(
+      (hex) => hex.terrain === 'ore' && hex.id !== s.board.robberHexId && hex.vertexIds.some((id) => !s.buildings[id]),
+    )!;
+    const vertexId = volcano.vertexIds.find((id) => !s.buildings[id])!;
+    const old = (type: 'living_tide' | 'obsidian_vein') => ({ id: `old-${type}`, type, boughtOnTurn: 0, played: false });
+    internal.gameState = {
+      ...s,
+      buildings: { ...s.buildings, [vertexId]: { ownerId: 'p1', type: 'city' } },
+      players: s.players.map((p, i) => (i === 0 ? { ...p, maneuverCards: [old('obsidian_vein'), old('living_tide')] } : p)),
+    };
+    const play = (cardId: string, hexId?: unknown) =>
+      manager.handlePlayerAction(code, 'p1', { type: 'play_maneuver', cardId, hexId } as never).stateBySocketId.get('sock-1')!;
+
+    // Without a volcano, or with something that is not one, the server refuses it
+    expect(() => play('old-obsidian_vein')).toThrow(/Elige un volcán/);
+    expect(() => play('old-obsidian_vein', { id: volcano.id })).toThrow(/Elige un volcán/);
+    const expected = getObsidianVeinYield(internal.gameState, 'p1', volcano.id);
+    expect(getObsidianVeinHexIds(internal.gameState, 'p1')).toContain(volcano.id);
+    const ore = internal.gameState.players[0].resources.ore;
+    let state = play('old-obsidian_vein', volcano.id);
+    expect(expected).toBeGreaterThanOrEqual(2);
+    expect(state.players[0].resources.ore).toBe(ore + expected);
+    expect(state.logs[0].message).toMatch(/^Jugó Filón de Obsidiana en el volcán/);
+    expect(() => play('old-living_tide')).toThrow(/una Carta de Maniobra por turno/);
+
+    manager.handlePlayerAction(code, 'p1', { type: 'end_turn' });
+    state = runUntilHostMainAction(runNext, code);
+    const tokens = state.players[0].tideTokens;
+    const gain = getLivingTideTokens(internal.gameState, 'p1');
+    // The host's opening Aldeas include one on the coast
+    expect(gain).toBeGreaterThan(0);
+    state = play('old-living_tide');
+    expect(state.players[0].tideTokens).toBe(tokens + gain);
+    expect(state.logs[0].message).toMatch(/^Jugó Marea Viva/);
+  });
 });
 
 describe('one seat per connection', () => {

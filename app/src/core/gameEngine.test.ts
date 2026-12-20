@@ -483,14 +483,16 @@ describe('gameEngine core & advanced rules', () => {
     const board = generateBoard(createSeededRng(55));
     let state = createGameState(board, DEFAULT_PLAYER_PRESETS.slice(0, 3), 10, createSeededRng(55));
 
-    // Official 25-card deck composition
-    expect(state.maneuverDeck).toHaveLength(25);
+    // The 25 classic cards plus 2 Marea Viva and 2 Filón de Obsidiana
+    expect(state.maneuverDeck).toHaveLength(29);
     const counts: Record<ManeuverCardType, number> = {
       knight: 0,
       victory_point: 0,
       road_building: 0,
       year_of_plenty: 0,
       monopoly: 0,
+      living_tide: 0,
+      obsidian_vein: 0,
     };
     for (const c of state.maneuverDeck) counts[c]++;
     expect(counts).toEqual(MANEUVER_DECK_COUNTS);

@@ -86,6 +86,7 @@ import {
   getLegalPirateHexIds,
   getLegalRoadEdges,
   getLegalRobberHexIds,
+  getObsidianVeinHexIds,
   getLegalSettlementVertices,
   getLegalSetupRoadEdges,
   getLegalSetupSettlementVertices,
@@ -477,6 +478,8 @@ export function App() {
   const [highlightPulseKey, setHighlightPulseKey] = useState(0);
 
   const [buildMode, setBuildMode] = useState<BuildMode>(null);
+  /** A Filón de Obsidiana waiting for its volcano to be chosen on the board. */
+  const [veinCardId, setVeinCardId] = useState<string | null>(null);
   /** «Rutas y Corsarios»: which corsair answers a 7 or a Vigía. */
   const [isPirateChosen, setIsPirateChosen] = useState(false);
   const [cartographerWaive, setCartographerWaive] = useState<'wood' | 'brick'>('brick');
@@ -924,6 +927,7 @@ export function App() {
     setIsPirateChosen(false);
     // A turn cut short by the clock must not leave a tool armed for the special build
     setBuildMode(null);
+    setVeinCardId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTurnKey]);
 
@@ -1206,6 +1210,7 @@ export function App() {
         return playManeuverCard(prev, action.cardId, {
           resources: action.resources,
           resource: action.resource,
+          hexId: action.hexId,
         });
       case 'trade_bank':
         return tradeWithBank(prev, action.giveResource, action.receiveResource);
@@ -1412,6 +1417,9 @@ export function App() {
             ? getLegalPirateHexIds(gameState)
             : getLegalRobberHexIds(gameState);
       }
+    } else if (veinCardId && gameState.phase === 'MAIN_ACTION') {
+      // Filón de Obsidiana: only the volcanoes that would produce for this player light up
+      legalHexes = getObsidianVeinHexIds(gameState, getActivePlayer(gameState).id);
     } else if (isBuildPhase(gameState.phase)) {
       if (gameState.freeRoadsRemaining > 0) {
         const roadEdges = getLegalRoadEdges(gameState);
@@ -1443,7 +1451,7 @@ export function App() {
       legalEdgeIds: legalEdges,
       legalHexIds: legalHexes,
     };
-  }, [buildMode, gameState, isMyTurn, isPirateChosen]);
+  }, [buildMode, gameState, isMyTurn, isPirateChosen, veinCardId]);
 
   if (!gameState || !activePlayer) {
     return (
@@ -1583,8 +1591,17 @@ export function App() {
     }
     if (!selection) {
       setPendingPlacement(null);
+      setVeinCardId(null);
       if (isBuildPhase(gameState.phase) && gameState.freeRoadsRemaining === 0) {
         setBuildMode(null);
+      }
+      return;
+    }
+
+    if (veinCardId && gameState.phase === 'MAIN_ACTION') {
+      if (selection.kind === 'hex' && legalHexIds?.includes(selection.id)) {
+        dispatchGameAction({ type: 'play_maneuver', cardId: veinCardId, hexId: selection.id });
+        setVeinCardId(null);
       }
       return;
     }
@@ -1771,6 +1788,9 @@ export function App() {
               tone: 'alert',
             }
           : { step: t.game.corsair, title: t.game.moveThief, hint: hasFortress ? t.game.fortresses : t.game.thiefHint, icon: 'corsair', tone: 'alert' };
+    }
+    if (veinCardId && gameState.phase === 'MAIN_ACTION') {
+      return { step: t.game.veinStep, title: t.game.pickVolcano, hint: t.game.veinHint, icon: 'volcano', tone: 'mine' };
     }
     if (gameState.freeRoadsRemaining > 0) {
       return {
@@ -2168,13 +2188,14 @@ export function App() {
                 )}
               {isMyTurn &&
                 isBuildPhase(gameState.phase) &&
-                buildMode &&
+                (buildMode || veinCardId) &&
                 gameState.freeRoadsRemaining === 0 && (
                   <button
                     type="button"
                     className="pill-cancel-btn"
                     onClick={() => {
                       setBuildMode(null);
+                      setVeinCardId(null);
                       setPendingPlacement(null);
                     }}
                   >
@@ -2547,6 +2568,11 @@ export function App() {
               resource: options?.resource,
             })
           }
+          onChooseVolcano={(card) => {
+            setBuildMode(null);
+            setPendingPlacement(null);
+            setVeinCardId(card.id);
+          }}
           onClose={() => setIsCardsOpen(false)}
         />
       )}

@@ -52,6 +52,11 @@ export const MESSAGES: readonly (readonly [es: string, en: string])[] = [
   ['No tienes dónde trazar rutas gratis: guarda la carta para más adelante.', 'You have nowhere to lay free routes: keep the card for later.'],
   ['Jugó Abundancia: obtuvo {x}.', 'Played Plenty: got {x}.'],
   ['Jugó Monopolio sobre {x} (recibió {n}).', 'Played Monopoly on {x} (received {n}).'],
+  ['Jugó Marea Viva: {n} Ficha(s) de Marea por sus aldeas y ciudadelas en la costa.', 'Played Spring Tide: {n} Tide Token(s) for their villages and citadels on the coast.'],
+  ['Jugó Filón de Obsidiana en el volcán del {n1}: obtuvo {n2} {x}.', 'Played Obsidian Vein on the volcano of {n1}: got {n2} {x}.'],
+  ['No tienes aldeas ni ciudadelas en la costa: guarda la carta para más adelante.', 'You have no village or citadel on the coast: keep the card for later.'],
+  ['No tienes ningún volcán que pueda producir: guarda la carta para más adelante.', 'None of your volcanoes can produce: keep the card for later.'],
+  ['Elige un volcán con una aldea o ciudadela tuya que no bloquee el corsario.', 'Choose a volcano with one of your villages or citadels that the corsair does not block.'],
   // Log: trade
   ['Intercambió {n1} {x1} por 1 {x2} ({n2}:1).', 'Traded {n1} {x1} for 1 {x2} ({n2}:1).'],
   ['Canjeó {n} Fichas de Marea por 1 {x}.', 'Redeemed {n} Tide Tokens for 1 {x}.'],

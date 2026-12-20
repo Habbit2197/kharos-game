@@ -981,6 +981,7 @@ export class RoomManager {
         nextState = playManeuverCard(room.gameState, action.cardId, {
           resources: action.resources,
           resource: action.resource,
+          hexId: typeof action.hexId === 'string' ? action.hexId : undefined,
         });
         break;
       case 'trade_bank':

@@ -1,4 +1,5 @@
 import { MERCHANT_BANK_RATIO, MERCHANT_DEALS_PER_TURN } from '../core/captains.ts';
+import { LIVING_TIDE_MAX_TOKENS } from '../core/gameEngine.ts';
 import type { Dictionary } from './es.ts';
 
 type Value = string | number;
@@ -25,6 +26,8 @@ export const en: Dictionary = {
     chart: ['Take 2 resources from the', 'supply of the archipelago.'],
     monopoly: ['Gather every card of', 'a resource you choose.'],
     expedition: ['Secret naval prestige', '(+1 Victory Point).'],
+    springtide: ['1 Tide Token per coastal', `village or citadel (max ${LIVING_TIDE_MAX_TOKENS}).`],
+    vein: ['One of your volcanoes', 'produces for you alone.'],
   },
   captains: {
     cartographer: {
@@ -258,7 +261,7 @@ export const en: Dictionary = {
     pathTitle: 'Lay a route',
     pathText: 'It leaves from the village you have just founded and decides where you will grow.',
     doneTitle: 'You know how to sail!',
-    doneText: 'Place, produce, build and use the corsair. One last tip: with 1 Hemp, 1 Spices and 1 Obsidian, buy a Maneuver from the “Maneuvers” button; the Lookout moves the corsair whenever you choose.',
+    doneText: 'Place, produce, build and use the corsair. One last tip: with 1 Hemp, 1 Spices and 1 Obsidian, buy a Maneuver from the “Maneuvers” button; the Lookout moves the corsair whenever you choose, Spring Tide gives you Tide Tokens for your villages on the coast and Obsidian Vein makes one of your volcanoes produce for you alone.',
     turnOf: (a: Value) => `${a}’s turn`,
     turnOfText: 'Other players’ rolls also give you resources when the number of your tiles comes up.',
     sevenTitle: 'A 7 was rolled',
@@ -297,6 +300,8 @@ export const en: Dictionary = {
     lookout: 'Lookout',
     monopoly: 'Monopoly',
     plenty: 'Plenty',
+    springtide: 'Spring Tide',
+    vein: 'Obsidian Vein',
     plays: (playerName: Value, faceName: Value) => `${playerName} plays ${faceName}`,
   },
   discard: {
@@ -521,6 +526,10 @@ export const en: Dictionary = {
     monopoly: 'Monopoly',
     expedition: 'Grand Expedition',
     expeditionTag: '+1 VP',
+    springtide: 'Spring Tide',
+    springtideTag: 'Tides',
+    vein: 'Obsidian Vein',
+    veinTag: 'Volcano',
     front: ' (front)',
     back: ' (back)',
     maneuverCard: (title: Value, a: Value) => `Maneuver Card ${title}${a}`,
@@ -561,6 +570,8 @@ export const en: Dictionary = {
       roll_first: 'Before rolling you can only play the Lookout.',
       wrong_phase: 'Not now: finish the current action.',
       no_route_space: 'Nowhere to lay routes: keep it for later.',
+      no_coast: 'No village or citadel on the coast: keep it for later.',
+      no_volcano: 'None of your volcanoes can produce (no village there, or the corsair on it): keep it.',
     } as Readonly<Record<string, string>>,
     help: {
       knight: 'Move the corsair to another tile and steal 1 card from a rival with a village or citadel there. You can play it before rolling. With 3 Lookouts you win the Largest Army (+2 VP).',
@@ -568,6 +579,8 @@ export const en: Dictionary = {
       year_of_plenty: 'Take any 2 resources from the supply.',
       monopoly: 'Name a resource and every rival hands you all their cards of it.',
       victory_point: 'It stays hidden and scores 1 Victory Point. Rivals only see it at the end.',
+      living_tide: `Gain 1 Tide Token for each of your villages or citadels on the coast, up to ${LIVING_TIDE_MAX_TOKENS}.`,
+      obsidian_vein: 'Choose a volcano where you have a village or citadel: it produces for you alone, as if its number had come up (citadel 2, Volcanic Fever +1). The corsair blocks it, unless a Coastal Fortress shelters it.',
     } as Readonly<Record<string, string>>,
     lookouts: (n: Value, min: Value) => `Lookouts played: ${n} · Largest Army from ${min}`,
     resources: 'Your resources',
@@ -965,6 +978,9 @@ export const en: Dictionary = {
     smuggleReady: 'Contraband ready',
     smuggleHint: 'Contraband ready: you can found a village where none of your routes reaches (once per match).',
     smuggleHere: 'Smuggled Village here? It spends your Den',
+    veinStep: 'Obsidian Vein',
+    pickVolcano: 'Choose one of your volcanoes',
+    veinHint: 'It produces for you alone, as if its number had come up.',
     here: (piece: Value) => `${piece} here?`,
     turnOf: (name: Value) => `${name}’s turn`,
     builds: (name: Value) => `${name} builds`,

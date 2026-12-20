@@ -24,7 +24,10 @@ import {
   getLegalSetupRoadEdges,
   getLegalSetupSettlementVertices,
   getLegalShipEdges,
+  getLivingTideTokens,
   getLongestRoadLengths,
+  getObsidianVeinHexIds,
+  getObsidianVeinYield,
   getPendingIsletChoices,
   getPirateStealVictims,
   getPlayableManeuverCards,
@@ -102,6 +105,8 @@ export type BotAction =
       readonly cardId: string;
       readonly resources?: readonly [ResourceType, ResourceType];
       readonly resource?: ResourceType;
+      /** The volcano of a Filón de Obsidiana. */
+      readonly hexId?: string;
     }
   | {
       readonly type: 'trade_bank';
@@ -742,12 +747,13 @@ function withExtraResource(
   state: GameState,
   playerId: string,
   resource: ResourceType,
+  amount: number = 1,
 ): GameState {
   return {
     ...state,
     players: state.players.map((p) =>
       p.id === playerId
-        ? { ...p, resources: { ...p.resources, [resource]: p.resources[resource] + 1 } }
+        ? { ...p, resources: { ...p.resources, [resource]: p.resources[resource] + amount } }
         : p,
     ),
   };
@@ -938,6 +944,34 @@ export function decideBotAction(
       return { type: 'play_maneuver', cardId: roadCard.id };
     }
 
+    // Marea Viva: worth it with two tokens or more, or when it brings a redemption within reach
+    const tideCard = playableCards.find((c) => c.type === 'living_tide');
+    if (tideCard) {
+      const gain = getLivingTideTokens(state, active.id);
+      const redemptions = (tokens: number) => Math.floor(tokens / TIDE_TRADE_COST);
+      const reachesRedemption = redemptions(active.tideTokens + gain) > redemptions(active.tideTokens);
+      if (gain >= 2 || reachesRedemption || level === 'apprentice') {
+        return { type: 'play_maneuver', cardId: tideCard.id };
+      }
+    }
+
+    // Filón de Obsidiana: on the volcano that pays most, when it pays two or completes a citadel or a maneuver
+    const veinCard = playableCards.find((c) => c.type === 'obsidian_vein');
+    if (veinCard) {
+      const [bestVolcano] = getObsidianVeinHexIds(state, active.id)
+        .map((hexId) => ({ hexId, amount: getObsidianVeinYield(state, active.id, hexId) }))
+        .sort((a, b) => b.amount - a.amount);
+      if (bestVolcano) {
+        const after = withExtraResource(state, active.id, 'ore', bestVolcano.amount);
+        const completes = [getEffectiveCityCost(active), MANEUVER_COST].some(
+          (cost) => !canAfford(active.resources, cost) && canAfford(getActivePlayer(after).resources, cost),
+        );
+        if (bestVolcano.amount >= 2 || completes || level === 'apprentice') {
+          return { type: 'play_maneuver', cardId: veinCard.id, hexId: bestVolcano.hexId };
+        }
+      }
+    }
+
     const monopoly = playableCards.find((c) => c.type === 'monopoly');
     if (monopoly) {
       const rivalsHold = (res: ResourceType) =>
@@ -1060,6 +1094,7 @@ export function executeBotAction(
       return playManeuverCard(state, action.cardId, {
         resources: action.resources,
         resource: action.resource,
+        hexId: action.hexId,
       });
     case 'trade_bank':
       return tradeWithBank(state, action.giveResource, action.receiveResource);

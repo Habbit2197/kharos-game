@@ -1,6 +1,9 @@
 import type { GameState, ManeuverCardType } from '../../core/types.ts';
 
-export type RevealedCardType = Extract<ManeuverCardType, 'knight' | 'monopoly' | 'year_of_plenty'>;
+export type RevealedCardType = Extract<
+  ManeuverCardType,
+  'knight' | 'monopoly' | 'year_of_plenty' | 'living_tide' | 'obsidian_vein'
+>;
 
 export interface PlayedCard {
   readonly id: string;
@@ -11,7 +14,7 @@ export interface PlayedCard {
   readonly detail: string;
 }
 
-const REVEALED: readonly ManeuverCardType[] = ['knight', 'monopoly', 'year_of_plenty'];
+const REVEALED: readonly ManeuverCardType[] = ['knight', 'monopoly', 'year_of_plenty', 'living_tide', 'obsidian_vein'];
 
 /**
  * The card somebody has just played between two states of a match. Played cards are public,

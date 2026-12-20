@@ -2,7 +2,7 @@ import { CAMPAIGN_CHAPTERS } from '../core/campaign.ts';
 import type { CampaignChapterId } from '../core/campaign.ts';
 import { CAPTAINS } from '../core/captains.ts';
 import type { CaptainId } from '../core/captains.ts';
-import { TERRAIN_LABELS } from '../core/gameEngine.ts';
+import { LIVING_TIDE_MAX_TOKENS, TERRAIN_LABELS } from '../core/gameEngine.ts';
 import { ENCLAVES, TIDES } from '../core/obsidianRules.ts';
 import { REACTIONS } from '../core/reactions.ts';
 import type { ReactionId } from '../core/reactions.ts';
@@ -64,7 +64,11 @@ export const es = {
     chart: ['Toma 2 recursos de la', 'reserva del archipiélago.'],
     monopoly: ['Reúne todas las cartas', 'de un recurso que elijas.'],
     expedition: ['Prestigio naval secreto', '(+1 Punto de Victoria).'],
-  } as Readonly<Record<'corsair' | 'tradewind' | 'chart' | 'monopoly' | 'expedition', readonly [string, string]>>,
+    springtide: ['1 Ficha de Marea por', `aldea en la costa (máx. ${LIVING_TIDE_MAX_TOKENS}).`],
+    vein: ['Un volcán tuyo produce', 'solo para ti.'],
+  } as Readonly<
+    Record<'corsair' | 'tradewind' | 'chart' | 'monopoly' | 'expedition' | 'springtide' | 'vein', readonly [string, string]>
+  >,
   captains: pickTexts<CaptainId, keyof CaptainText>(CAPTAINS, ['name', 'title', 'shortBadge', 'description']),
   enclaves: pickTexts<EnclaveType, keyof EnclaveText>(ENCLAVES, ['name', 'shortName', 'withArticle', 'effect']),
   tides: pickTexts<TideId, 'name' | 'effect'>(TIDES, ['name', 'effect']),
@@ -205,7 +209,7 @@ export const es = {
     pathTitle: 'Traza un camino',
     pathText: 'Sale de la aldea que acabas de fundar y decide hacia dónde crecerás.',
     doneTitle: '¡Ya sabes navegar!',
-    doneText: 'Colocar, producir, construir y usar el corsario. Último consejo: con 1 Cáñamo, 1 Especias y 1 Obsidiana compra una Maniobra en el botón «Maniobras»; el Vigía mueve el corsario cuando tú quieras.',
+    doneText: 'Colocar, producir, construir y usar el corsario. Último consejo: con 1 Cáñamo, 1 Especias y 1 Obsidiana compra una Maniobra en el botón «Maniobras»; el Vigía mueve el corsario cuando tú quieras, la Marea Viva te da Fichas de Marea por tus aldeas en la costa y el Filón de Obsidiana hace producir uno de tus volcanes solo para ti.',
     turnOf: (a: Value) => `Turno de ${a}`,
     turnOfText: 'Con las tiradas de los demás también recibes recursos si sale el número de tus islas.',
     sevenTitle: 'Ha salido un 7',
@@ -244,6 +248,8 @@ export const es = {
     lookout: 'Vigía',
     monopoly: 'Monopolio',
     plenty: 'Abundancia',
+    springtide: 'Marea Viva',
+    vein: 'Filón de Obsidiana',
     plays: (playerName: Value, faceName: Value) => `${playerName} juega ${faceName}`,
   },
   discard: {
@@ -468,6 +474,10 @@ export const es = {
     monopoly: 'Monopolio',
     expedition: 'Gran Expedición',
     expeditionTag: '+1 PV',
+    springtide: 'Marea Viva',
+    springtideTag: 'Mareas',
+    vein: 'Filón de Obsidiana',
+    veinTag: 'Volcán',
     front: ' (anverso)',
     back: ' (dorso)',
     maneuverCard: (title: Value, a: Value) => `Carta de Maniobra ${title}${a}`,
@@ -508,6 +518,8 @@ export const es = {
       roll_first: 'Antes de tirar solo puedes jugar el Vigía.',
       wrong_phase: 'Ahora no: termina la acción en curso.',
       no_route_space: 'No tienes dónde trazar rutas: guárdala para más adelante.',
+      no_coast: 'No tienes aldeas ni ciudadelas en la costa: guárdala para más adelante.',
+      no_volcano: 'Ningún volcán tuyo puede producir (sin aldea o con el corsario encima): guárdala.',
     } as Readonly<Record<string, string>>,
     help: {
       knight: 'Mueve el corsario a otra loseta y roba 1 carta a un rival que tenga una aldea o ciudadela allí. Puedes jugarla antes de tirar. Con 3 Vigías ganas el Mayor Ejército (+2 PV).',
@@ -515,6 +527,8 @@ export const es = {
       year_of_plenty: 'Toma 2 recursos que elijas de la reserva.',
       monopoly: 'Eliges un recurso y todos los rivales te entregan todas sus cartas de ese recurso.',
       victory_point: 'Se queda oculta y suma 1 Punto de Victoria. Los rivales no la ven hasta el final.',
+      living_tide: `Ganas 1 Ficha de Marea por cada aldea o ciudadela tuya en la costa, hasta ${LIVING_TIDE_MAX_TOKENS}.`,
+      obsidian_vein: 'Elige un volcán donde tengas aldea o ciudadela: produce solo para ti, como si hubiera salido su número (ciudadela 2, Fiebre Volcánica +1). El corsario lo bloquea, salvo una Fortaleza Costera.',
     } as Readonly<Record<string, string>>,
     lookouts: (n: Value, min: Value) => `Vigías jugados: ${n} · Mayor Ejército desde ${min}`,
     resources: 'Tus recursos',
@@ -912,6 +926,9 @@ export const es = {
     smuggleReady: 'Contrabando disponible',
     smuggleHint: 'Contrabando disponible: puedes fundar una aldea donde no llega ninguna de tus rutas (una vez por partida).',
     smuggleHere: '¿Aldea de contrabando aquí? Gastas tu Guarida',
+    veinStep: 'Filón de Obsidiana',
+    pickVolcano: 'Elige uno de tus volcanes',
+    veinHint: 'Produce solo para ti, como si hubiera salido su número.',
     here: (piece: Value) => `¿${piece} aquí?`,
     turnOf: (name: Value) => `Turno de ${name}`,
     builds: (name: Value) => `Construye ${name}`,

@@ -166,8 +166,11 @@ describe('Gran Flota: six navigators', () => {
   it('seats up to six with their own colours and a bigger deck', () => {
     const state = newGame(6, 3);
     expect(new Set(state.players.map((p) => p.color)).size).toBe(6);
-    expect(state.maneuverDeck).toHaveLength(34);
-    expect(newGame(4, 3).maneuverDeck).toHaveLength(25);
+    // 3 of each progress card for five or six, Marea Viva and Filón de Obsidiana included
+    expect(state.maneuverDeck).toHaveLength(40);
+    expect(state.maneuverDeck.filter((type) => type === 'living_tide')).toHaveLength(3);
+    expect(state.maneuverDeck.filter((type) => type === 'obsidian_vein')).toHaveLength(3);
+    expect(newGame(4, 3).maneuverDeck).toHaveLength(29);
     const board = generateBoard(createSeededRng(1), 'balanced', 'large');
     expect(() => createGameState(board, [...SEAT_PRESETS, { name: 'Siete', color: '#fff' }])).toThrow('6');
   });
