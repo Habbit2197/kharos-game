@@ -963,7 +963,7 @@ export const en: Dictionary = {
   game: {
     place: (piece: Value) => `Place your ${piece}`,
     smuggleReady: 'Contraband ready',
-    smuggleHint: 'Contraband ready: you can found it where none of your routes reaches (once per match).',
+    smuggleHint: 'Contraband ready: you can found a village where none of your routes reaches (once per match).',
     smuggleHere: 'Smuggled Village here? It spends your Den',
     here: (piece: Value) => `${piece} here?`,
     turnOf: (name: Value) => `${name}’s turn`,

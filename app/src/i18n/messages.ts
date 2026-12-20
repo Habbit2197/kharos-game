@@ -142,7 +142,7 @@ export const MESSAGES: readonly (readonly [es: string, en: string])[] = [
   ['La aldea debe conectarse a una de tus rutas.', 'The village must connect to one of your routes.'],
   ['Ahora no puedes ampliar a ciudadela.', 'You cannot upgrade to a citadel now.'],
   ['En «Travesía Clásica» las ciudadelas no se especializan.', 'In “Classic Voyage” citadels do not specialise.'],
-  ['Elige entre Lonja Mercante, Fortaleza Costera y Astillero.', 'Choose between Merchant Guild, Coastal Fortress and Shipyard.'],
+  ['Elige entre Lonja Mercante, Fortaleza Costera, Astillero y Guarida de Contrabandistas.', 'Choose between Merchant Guild, Coastal Fortress, Shipyard and Smugglers’ Den.'],
   ['Recursos insuficientes para erigir una ciudadela.', 'Not enough resources to raise a citadel.'],
   ['Ya erigiste tus {n} ciudadelas.', 'You have already raised your {n} citadels.'],
   ['Solo puedes ampliar una de tus propias aldeas.', 'You can only upgrade one of your own villages.'],

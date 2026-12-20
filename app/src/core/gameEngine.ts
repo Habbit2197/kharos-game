@@ -2407,7 +2407,7 @@ export function buildCity(
       throw new Error('En «Travesía Clásica» las ciudadelas no se especializan.');
     }
   } else if (enclave === undefined || !ENCLAVE_TYPES.includes(enclave)) {
-    throw new Error('Elige entre Lonja Mercante, Fortaleza Costera y Astillero.');
+    throw new Error('Elige entre Lonja Mercante, Fortaleza Costera, Astillero y Guarida de Contrabandistas.');
   }
   const active = getActivePlayer(state);
   const usesForgerDiscount =

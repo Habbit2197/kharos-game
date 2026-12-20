@@ -910,7 +910,7 @@ export const es = {
   game: {
     place: (piece: Value) => `Coloca tu ${piece}`,
     smuggleReady: 'Contrabando disponible',
-    smuggleHint: 'Contrabando disponible: puedes fundarla donde no llega ninguna de tus rutas (una vez por partida).',
+    smuggleHint: 'Contrabando disponible: puedes fundar una aldea donde no llega ninguna de tus rutas (una vez por partida).',
     smuggleHere: '¿Aldea de contrabando aquí? Gastas tu Guarida',
     here: (piece: Value) => `¿${piece} aquí?`,
     turnOf: (name: Value) => `Turno de ${name}`,
