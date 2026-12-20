@@ -14,7 +14,14 @@ import type { GameOptions } from '../../app/src/core/gameOptions.ts';
 import { ENCLAVE_TYPES, getTideStatus, TIDE_TURNS } from '../../app/src/core/obsidianRules.ts';
 import type { GameState, ResourceHand } from '../../app/src/core/types.ts';
 import { REACTION_COOLDOWN_MS, REACTIONS } from '../../app/src/core/reactions.ts';
-import { ABSENT_WAIT_MS, RoomError, RoomManager } from './roomManager.ts';
+import {
+  ABSENT_WAIT_MS,
+  FINISHED_IDLE_MS,
+  LOBBY_IDLE_MS,
+  MATCH_IDLE_MS,
+  RoomError,
+  RoomManager,
+} from './roomManager.ts';
 
 function createSeededRng(seed: number): () => number {
   let state = seed >>> 0;
@@ -1310,7 +1317,7 @@ describe('coming back to a started match', () => {
     expect(seen.players[seen.activePlayerIndex].id).not.toBe('p1');
   });
 
-  it('gives the absent wait no more time than the turn had left, and refills it on return', () => {
+  it('gives the absent wait no more time than the turn had left, and keeps it on return', () => {
     const { manager, advance } = createTimedManager(45);
     const host = manager.createRoom('sock-1', 'Elena', 3, undefined, { turnLimitSeconds: 60 });
     const { code } = host.room;
@@ -1321,7 +1328,8 @@ describe('coming back to a started match', () => {
     manager.disconnectSocket('sock-1');
     expect(manager.getRoomSnapshot(code)?.turnRemainingMs).toBe(10_000);
     manager.joinRoom('sock-9', code, 'Elena', host.sessionToken);
-    expect(manager.getRoomSnapshot(code)?.turnRemainingMs).toBe(60_000);
+    // A reload is no way to win time: the turn keeps what it had left
+    expect(manager.getRoomSnapshot(code)?.turnRemainingMs).toBe(10_000);
   });
 
   it('plays whole matches where a person stays away from the start', () => {
@@ -1508,5 +1516,122 @@ describe('one seat per connection', () => {
     // A plain reconnection after the link dropped has nobody to replace
     manager.disconnectSocket('sock-22');
     expect(manager.joinRoom('sock-23', code, 'Mateo', mateo.sessionToken).replacedSocketId).toBeUndefined();
+  });
+});
+
+describe('clocks and absent players', () => {
+  function timedRoom(seed: number, people: number, turnLimitSeconds: 0 | 60 | 90 = 60) {
+    const timed = createTimedManager(seed);
+    const { manager } = timed;
+    const host = manager.createRoom('sock-1', 'Elena', 4, undefined, { turnLimitSeconds });
+    const { code } = host.room;
+    const tokens = [host.sessionToken];
+    for (let i = 2; i <= people; i++) {
+      tokens.push(manager.joinRoom(`sock-${i}`, code, `Jugador ${i}`).sessionToken);
+      manager.setReady(code, `p${i}`, true);
+    }
+    if (people < 3) manager.addBot(code, 'p1', 'navigator');
+    manager.startGame(code, 'p1');
+    return { ...timed, code, tokens };
+  }
+
+  it('stops the clocks while nobody is connected and resumes them with the time left', () => {
+    const { manager, code, advance, tokens } = timedRoom(71, 1);
+    advance(20_000);
+    manager.disconnectSocket('sock-1');
+    // Nobody at the table: nothing moves, however long it takes
+    expect(manager.getAutomationDelay(code)).toBeNull();
+    advance(5 * 60_000);
+    manager.joinRoom('sock-9', code, 'Elena', tokens[0]);
+    expect(manager.getRoomSnapshot(code)?.turnRemainingMs).toBe(40_000);
+  });
+
+  it('gives each absent player a wait of their own instead of playing them all at once', () => {
+    const { manager, code, advance } = timedRoom(72, 3, 0);
+    // Elena (first to place) and the second player drop; the third stays
+    manager.disconnectSocket('sock-1');
+    manager.disconnectSocket('sock-2');
+    expect(manager.getAutomationDelay(code)).toBe(ABSENT_WAIT_MS);
+    advance(ABSENT_WAIT_MS);
+    let seen = manager.runAutomation(code)!.stateBySocketId.get('sock-3')!;
+    const placed = (id: string) => Object.values(seen.buildings).filter((b) => b.ownerId === id).length;
+    expect(placed('p1')).toBe(1);
+    expect(seen.players[seen.activePlayerIndex].id).toBe('p2');
+    // The second one has not been played yet: their own 30 s start now
+    expect(placed('p2')).toBe(0);
+    expect(manager.getAutomationDelay(code)).toBe(ABSENT_WAIT_MS);
+    advance(ABSENT_WAIT_MS);
+    seen = manager.runAutomation(code)!.stateBySocketId.get('sock-3')!;
+    expect(placed('p2')).toBe(1);
+    expect(seen.players[seen.activePlayerIndex].id).toBe('p3');
+  });
+
+  it('tells the whole table in the log who claimed which seat', () => {
+    const { manager, code } = timedRoom(73, 3);
+    manager.disconnectSocket('sock-2');
+    const claimed = manager.joinRoom('sock-9', code, 'Pablo', undefined, 'p2');
+    expect(claimed.claimed).toBe(true);
+    const seenByHost = manager.getGameUpdate(code)!.stateBySocketId.get('sock-1')!;
+    expect(seenByHost.logs[0]).toMatchObject({
+      playerId: 'p2',
+      message: 'Pablo ha reclamado la plaza de Jugador 2.',
+    });
+    // Coming back with the token is not a claim
+    manager.disconnectSocket('sock-9');
+    expect(manager.joinRoom('sock-10', code, 'Pablo', claimed.sessionToken).claimed).toBeUndefined();
+  });
+});
+
+describe('closing rooms nobody comes back to', () => {
+  it('closes a lobby after an hour without people, not before', () => {
+    const { manager, advance } = createTimedManager(81);
+    const { code } = manager.createRoom('sock-1', 'Elena', 3).room;
+    manager.disconnectSocket('sock-1');
+    advance(LOBBY_IDLE_MS - 1);
+    expect(manager.sweepIdleRooms()).toEqual([]);
+    advance(1);
+    expect(manager.sweepIdleRooms()).toEqual([code]);
+    expect(manager.getRoomSnapshot(code)).toBeNull();
+    expect(manager.getStats()).toMatchObject({ rooms: 0, cleanedRooms: 1 });
+  });
+
+  it('keeps a match under way for a day without people, counted from the last one to leave', () => {
+    const { manager, advance } = createTimedManager(82);
+    const host = manager.createRoom('sock-1', 'Elena', 3);
+    const { code } = host.room;
+    manager.joinRoom('sock-2', code, 'Mateo');
+    manager.setReady(code, 'p2', true);
+    manager.startGame(code, 'p1');
+    manager.disconnectSocket('sock-1');
+    advance(MATCH_IDLE_MS);
+    // Mateo is still at the table: the room stays however long it takes
+    expect(manager.sweepIdleRooms()).toEqual([]);
+    manager.disconnectSocket('sock-2');
+    advance(MATCH_IDLE_MS - 1);
+    expect(manager.sweepIdleRooms()).toEqual([]);
+    // Someone coming back resets the count
+    manager.joinRoom('sock-3', code, 'Elena', host.sessionToken);
+    manager.disconnectSocket('sock-3');
+    advance(MATCH_IDLE_MS - 1);
+    expect(manager.sweepIdleRooms()).toEqual([]);
+    advance(1);
+    expect(manager.sweepIdleRooms()).toEqual([code]);
+  });
+
+  it('closes a finished match a quarter of an hour after the last person leaves', () => {
+    const { manager, advance } = createTimedManager(83);
+    const { code } = manager.createRoom('sock-1', 'Elena', 3).room;
+    manager.joinRoom('sock-2', code, 'Mateo');
+    manager.setReady(code, 'p2', true);
+    manager.startGame(code, 'p1');
+    const room = (manager as unknown as { rooms: Map<string, { gameState: GameState }> }).rooms.get(code)!;
+    room.gameState = { ...room.gameState, phase: 'GAME_OVER' };
+    manager.leaveRoom('sock-1');
+    manager.disconnectSocket('sock-2');
+    advance(FINISHED_IDLE_MS - 1);
+    expect(manager.sweepIdleRooms()).toEqual([]);
+    advance(1);
+    expect(manager.sweepIdleRooms()).toEqual([code]);
+    expect(manager.getStats().cleanedRooms).toBe(1);
   });
 });

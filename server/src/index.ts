@@ -17,7 +17,7 @@ import type {
 } from './protocol.ts';
 import { adaptStateForProtocol, readClientProtocol } from '../../app/src/core/onlineProtocol.ts';
 import type { GameState } from '../../app/src/core/types.ts';
-import { RoomError, RoomManager } from './roomManager.ts';
+import { RoomError, RoomManager, ROOM_SWEEP_INTERVAL_MS } from './roomManager.ts';
 import type { GameUpdate, JoinResult } from './roomManager.ts';
 
 // Render (and most hosts) give the port in PORT and need the server reachable from outside
@@ -331,7 +331,7 @@ io.on('connection', (socket) => {
           payload.sessionToken,
           typeof payload.claimPlayerId === 'string' ? payload.claimPlayerId : undefined,
         );
-        const { returned, left: _left, replacedSocketId: _replaced, ...joinedData } = joined;
+        const { returned, left: _left, replacedSocketId: _replaced, claimed, ...joinedData } = joined;
         const result = {
           ...joinedData,
           gameState: joinedData.gameState && stateFor(socket.id, joinedData.gameState),
@@ -343,7 +343,12 @@ io.on('connection', (socket) => {
           // «Pablo ha vuelto»: the others hear it, not the one who came back
           socket.to(result.room.code).emit('playerReturned', returned);
         }
-        if (result.gameState) {
+        if (claimed) {
+          // The log line «X ha reclamado la plaza de Y» is for the whole table
+          const update = roomManager.getGameUpdate(result.room.code);
+          if (update) broadcastGame(update);
+          scheduleAutomation(result.room.code);
+        } else if (result.gameState) {
           socket.emit('gameState', result.gameState);
           scheduleAutomation(result.room.code);
         }
@@ -454,6 +459,14 @@ io.on('connection', (socket) => {
     }
   });
 });
+
+// Rooms that nobody comes back to are closed, with their timers
+setInterval(() => {
+  for (const code of roomManager.sweepIdleRooms()) {
+    clearTimeout(automationTimers.get(code));
+    automationTimers.delete(code);
+  }
+}, ROOM_SWEEP_INTERVAL_MS).unref();
 
 httpServer.listen(PORT, HOST, () => {
   const address = httpServer.address();

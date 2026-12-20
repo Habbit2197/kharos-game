@@ -36,6 +36,7 @@ import {
   moveRobber,
   placeSetupRoad,
   placeSetupSettlement,
+  recordSeatClaim,
   playManeuverCard,
   proposePlayerTrade,
   redeemTideTokens,
@@ -102,6 +103,8 @@ export interface JoinResult extends SessionJoinPayload {
   /** The other connection that held this seat until now (another tab or device). */
   readonly replacedSocketId?: string;
   readonly left?: LeftSeat;
+  /** Set when a seat was claimed without its token: the log changed for the whole table. */
+  readonly claimed?: true;
 }
 
 interface InternalRoomPlayer {
@@ -135,6 +138,13 @@ interface InternalRoom {
   deadlineAt: number | null;
   /** What `deadlineAt` is timing, so that acting does not refill the clock. */
   clockKey: string | null;
+  /**
+   * End of the current wait as if everybody were connected. The short wait for someone
+   * absent never goes past it, and coming back (or a reload) returns to it, not to a full clock.
+   */
+  turnDeadlineAt: number | null;
+  /** Since when no person is connected (the room is paused); null while someone is. */
+  emptySince: number | null;
 }
 
 /** A new public state to broadcast. */
@@ -158,6 +168,20 @@ export const ABSENT_WAIT_MS = 30_000;
 const MAX_ABSENT_STEPS = 40;
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+/** How often the server looks for rooms nobody comes back to. */
+export const ROOM_SWEEP_INTERVAL_MS = 10 * 60_000;
+/** A lobby without any person connected for this long is closed. */
+export const LOBBY_IDLE_MS = 60 * 60_000;
+/** A match under way without any person connected for this long is closed: as long as a device keeps its seat. */
+export const MATCH_IDLE_MS = 24 * 60 * 60_000;
+/** A finished match without any person connected for this long is closed. */
+export const FINISHED_IDLE_MS = 15 * 60_000;
+
+/** Whose turn it is: the absent players' clock plays one turn at a time, each with its own wait. */
+function getTurnOwner(state: GameState): string {
+  return `${state.phase === 'SPECIAL_BUILD' ? 'special' : 'turn'}:${state.turnSequence}:${state.activePlayerIndex}`;
+}
 
 function hasConnectedPerson(room: InternalRoom): boolean {
   return room.players.some((p) => p.botLevel === null && p.connected);
@@ -308,6 +332,8 @@ function playOverdueStep(
 
 export class RoomManager {
   private readonly rooms = new Map<string, InternalRoom>();
+  /** Rooms closed by `sweepIdleRooms` since the server started, for /health. */
+  private cleanedRooms = 0;
   private readonly socketToPlayer = new Map<
     string,
     { readonly roomCode: string; readonly playerId: string }
@@ -365,6 +391,7 @@ export class RoomManager {
     readonly rooms: number;
     readonly startedRooms: number;
     readonly connectedPlayers: number;
+    readonly cleanedRooms: number;
   } {
     let startedRooms = 0;
     let connectedPlayers = 0;
@@ -372,7 +399,13 @@ export class RoomManager {
       if (room.gameState !== null) startedRooms++;
       connectedPlayers += room.players.filter((p) => p.botLevel === null && p.connected).length;
     }
-    return { rooms: this.rooms.size, startedRooms, connectedPlayers };
+    return { rooms: this.rooms.size, startedRooms, connectedPlayers, cleanedRooms: this.cleanedRooms };
+  }
+
+  /** The room and what each connected person sees of the match, to broadcast. */
+  public getGameUpdate(roomCode: string): GameUpdate | null {
+    const room = this.rooms.get(roomCode.toUpperCase());
+    return room ? { snapshot: this.toSnapshot(room), stateBySocketId: this.buildFilteredStates(room) } : null;
   }
 
   public getRoomSnapshot(roomCode: string): RoomSnapshot | null {
@@ -420,6 +453,8 @@ export class RoomManager {
       botDueAt: null,
       deadlineAt: null,
       clockKey: null,
+      turnDeadlineAt: null,
+      emptySince: null,
     };
 
     this.rooms.set(code, room);
@@ -457,10 +492,11 @@ export class RoomManager {
     seat.socketId = socketId;
     seat.connected = true;
     if (wasPaused) {
-      this.restartClock(room);
+      this.resumeClock(room);
     } else {
       this.refreshClock(room);
     }
+    this.notePresence(room);
     this.socketToPlayer.set(socketId, { roomCode: room.code, playerId: seat.id });
 
     return {
@@ -548,7 +584,9 @@ export class RoomManager {
       }
       // Whoever held the old token can no longer take the seat behind this person's back
       seat.sessionToken = randomUUID();
-      return this.takeSeat(room, seat, socketId);
+      // Among friends this stays open, but the whole table reads who took which seat
+      room.gameState = recordSeatClaim(room.gameState, seat.id, playerName);
+      return { ...this.takeSeat(room, seat, socketId), claimed: true };
     }
 
     if (room.players.length >= room.maxPlayers) {
@@ -572,6 +610,7 @@ export class RoomManager {
     };
 
     room.players.push(newPlayer);
+    this.notePresence(room);
     this.socketToPlayer.set(socketId, {
       roomCode: room.code,
       playerId: newPlayer.id,
@@ -1053,29 +1092,78 @@ export class RoomManager {
     if (key === room.clockKey) {
       return;
     }
-    const previousDeadline = room.deadlineAt;
     const wasSameWait =
       room.clockKey !== null && key !== null && room.clockKey.replace(ABSENT_SUFFIX, '') === key.replace(ABSENT_SUFFIX, '');
     // The special build is always timed, so that one person cannot hold up the other five
     const limit =
       state?.phase === 'SPECIAL_BUILD' ? SPECIAL_BUILD_SECONDS : room.options.turnLimitSeconds;
     room.clockKey = key;
+    if (!wasSameWait) {
+      room.turnDeadlineAt = key !== null && limit ? this.now() + limit * 1000 : null;
+    }
     if (key === null) {
       room.deadlineAt = null;
     } else if (isAbsentKey(key)) {
-      const absentAt = this.now() + ABSENT_WAIT_MS;
       // Dropping out does not give more time than the turn had left
-      room.deadlineAt =
-        wasSameWait && previousDeadline !== null ? Math.min(previousDeadline, absentAt) : absentAt;
+      const absentAt = this.now() + ABSENT_WAIT_MS;
+      room.deadlineAt = room.turnDeadlineAt === null ? absentAt : Math.min(room.turnDeadlineAt, absentAt);
     } else {
-      room.deadlineAt = limit ? this.now() + limit * 1000 : null;
+      // Coming back, or reloading, finds the time the turn had left: never a full clock
+      room.deadlineAt = room.turnDeadlineAt;
     }
   }
 
   private restartClock(room: InternalRoom): void {
     room.clockKey = null;
     room.deadlineAt = null;
+    room.turnDeadlineAt = null;
     this.updateClock(room, BOT_STEP_MS);
+  }
+
+  /** Keeps `emptySince` up to date; call after anyone connects, drops or leaves. */
+  private notePresence(room: InternalRoom): void {
+    if (hasConnectedPerson(room)) {
+      room.emptySince = null;
+    } else {
+      room.emptySince ??= this.now();
+    }
+  }
+
+  /**
+   * Somebody connects to a paused room: the clocks stood still while nobody was there, so
+   * they resume with the time they had left, and the bots move again.
+   */
+  private resumeClock(room: InternalRoom): void {
+    const pausedFor = room.emptySince === null ? 0 : this.now() - room.emptySince;
+    if (room.turnDeadlineAt !== null) room.turnDeadlineAt += pausedFor;
+    if (room.deadlineAt !== null) room.deadlineAt += pausedFor;
+    this.updateClock(room, BOT_STEP_MS);
+  }
+
+  /**
+   * Closes the rooms that nobody has been connected to for too long (see the *_IDLE_MS
+   * constants). Returns their codes, so that their timers can be cleared.
+   */
+  public sweepIdleRooms(): string[] {
+    const now = this.now();
+    const closed: string[] = [];
+    for (const room of this.rooms.values()) {
+      if (room.emptySince === null || hasConnectedPerson(room)) continue;
+      const idleLimit =
+        room.gameState === null
+          ? LOBBY_IDLE_MS
+          : room.gameState.phase === 'GAME_OVER'
+            ? FINISHED_IDLE_MS
+            : MATCH_IDLE_MS;
+      if (now - room.emptySince < idleLimit) continue;
+      this.rooms.delete(room.code);
+      for (const [socketId, binding] of this.socketToPlayer) {
+        if (binding.roomCode === room.code) this.socketToPlayer.delete(socketId);
+      }
+      this.cleanedRooms++;
+      closed.push(room.code);
+    }
+    return closed;
   }
 
   /**
@@ -1111,6 +1199,7 @@ export class RoomManager {
       }
       // Still the same wait, such as the turn of whoever did not roll in time.
       room.deadlineAt = now + GRACE_MS;
+      if (!isAbsentKey(key)) room.turnDeadlineAt = room.deadlineAt;
       return { ...update, snapshot: this.toSnapshot(room) };
     }
 
@@ -1130,12 +1219,15 @@ export class RoomManager {
   /**
    * Plays for people without connection whatever the table waits from them: their
    * discards, their islet choices and, on their turn, a roll and the pass. Stops as soon
-   * as the wait is for somebody else.
+   * as the wait is for somebody else, or the turn passes on: the next absent player gets
+   * a wait of their own, in case they come back.
    */
   private playForAbsent(state: GameState, absentIds: ReadonlySet<string>): GameState {
+    const owner = getTurnOwner(state);
     let current = state;
     for (let step = 0; step < MAX_ABSENT_STEPS; step++) {
       if (!isAbsentKey(getClockKey(current, absentIds))) break;
+      if (step > 0 && getTurnOwner(current) !== owner) break;
       const next = playOverdueStep(current, this.rng, absentIds);
       if (next === current) break;
       current = next;
@@ -1159,6 +1251,7 @@ export class RoomManager {
       player.socketId = null;
       player.connected = false;
       this.refreshClock(room);
+      this.notePresence(room);
     }
     return this.toSnapshot(room);
   }
@@ -1189,6 +1282,7 @@ export class RoomManager {
       if (!people.some((p) => p.id === room.hostPlayerId)) {
         room.hostPlayerId = (people.find((p) => p.connected) ?? people[0]).id;
       }
+      this.notePresence(room);
       return this.toSnapshot(room);
     }
 
@@ -1198,6 +1292,7 @@ export class RoomManager {
       player.socketId = null;
       player.connected = false;
       this.refreshClock(room);
+      this.notePresence(room);
     }
     return this.toSnapshot(room);
   }

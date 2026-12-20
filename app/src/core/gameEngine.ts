@@ -557,6 +557,17 @@ function appendLog(
   };
 }
 
+/**
+ * Tells the whole table, in the log, that someone took over a seat left without connection
+ * (online, without the seat's link). The log line belongs to the seat's player.
+ */
+export function recordSeatClaim(state: GameState, playerId: string, claimantName: string): GameState {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player) return state;
+  const claimant = claimantName.trim() || player.name;
+  return { ...state, ...appendLog(state, player, `${claimant} ha reclamado la plaza de ${player.name}.`) };
+}
+
 function updatePlayer(
   players: readonly PlayerState[],
   playerId: string,

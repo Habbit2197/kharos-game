@@ -83,6 +83,7 @@ export const MESSAGES: readonly (readonly [es: string, en: string])[] = [
   ['Carta jugada al momento de comprarla', 'Card played as soon as it was bought'],
   ['Cambio {n}:1 del Mercader', 'The Merchant’s {n}:1 trade'],
   ['Cambio {n}:1 en sus puertos', '{n}:1 trade at their docks'],
+  ['{name1} ha reclamado la plaza de {name2}.', '{name1} took over the seat of {name2}.'],
   ['Robo dirigido: 1 {x}', 'Targeted robbery: 1 {x}'],
   // Errors of the rules
   ['«Alianzas» requiere 4 o 6 navegantes.', '“Alliances” needs 4 or 6 navigators.'],

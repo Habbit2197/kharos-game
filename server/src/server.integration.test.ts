@@ -298,8 +298,13 @@ describe('real server over socket.io', () => {
     expect(none.errorCode).toBe('NO_SEAT_TO_CLAIM');
 
     // /health counts the started room
-    const health = (await (await fetch(`${baseUrl}/health`)).json()) as { startedRooms: number };
+    const health = (await (await fetch(`${baseUrl}/health`)).json()) as {
+      startedRooms: number;
+      cleanedRooms: number;
+    };
     expect(health.startedRooms).toBeGreaterThanOrEqual(1);
+    // Nothing has been idle long enough to be closed yet
+    expect(health.cleanedRooms).toBe(0);
 
     for (const socket of [host, reloaded, luciaNew, stranger]) socket.disconnect();
   }, 20_000);
