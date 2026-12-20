@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import type { CaptainId } from '../core/captains.ts';
 import { DEFAULT_GAME_OPTIONS } from '../core/gameOptions.ts';
+import { ONLINE_PROTOCOL } from '../core/onlineProtocol.ts';
 import type { GameOptions, SeatCount } from '../core/gameOptions.ts';
 import { getReactionText, REACTION_VISIBLE_MS } from '../core/reactions.ts';
 import type { ReactionEvent, ReactionId } from '../core/reactions.ts';
@@ -19,9 +20,11 @@ import {
   forgetSession,
   getBrowserStore,
   migrateLegacySession,
+  pickSessionToResume,
   readLatestSession,
   saveSession,
 } from '../utils/onlineSession.ts';
+import { readInviteCode } from '../utils/invite.ts';
 import type { StoredSession } from '../utils/onlineSession.ts';
 import { getServerUrlConfig } from '../utils/serverUrl.ts';
 import type { ServerUrlConfig, ServerUrlProblem } from '../utils/serverUrl.ts';
@@ -192,6 +195,12 @@ function writeStoredSession(session: StoredSession): void {
   saveSession(local(), session);
 }
 
+/** The seat that the app takes back by itself on opening, if any. */
+function readSessionToResume(): StoredSession | null {
+  migrateLegacySession(getBrowserStore('session'), local(), Date.now());
+  return pickSessionToResume(local(), Date.now(), readInviteCode(window.location.search));
+}
+
 /**
  * - idle: no socket (or it gave up)
  * - connecting: first connection; a sleeping Render instance takes up to a minute
@@ -219,6 +228,8 @@ export type ServerWake = 'unknown' | 'waking' | 'awake' | 'unreachable';
 /** Long enough for a cold start of the server on Render. */
 const CONNECT_DEADLINE_MS = 75_000;
 const ACK_TIMEOUT_MS = 12_000;
+const SESSION_REPLACED_MESSAGE =
+  'Has abierto esta partida en otra pestaña o dispositivo. Para seguir aquí, pulsa «Volver a la partida».';
 /** Render's free plan sleeps after 15 idle minutes: a newer answer means it is still up. */
 const AWAKE_FOR_MS = 5 * 60_000;
 
@@ -270,10 +281,7 @@ export function useMultiplayerGame(serverUrl?: string) {
   const wakeRef = useRef<{ readonly at: number; readonly ok: boolean } | null>(null);
   const warmingRef = useRef<Promise<void> | null>(null);
   // A seat left on purpose waits for the menu's button instead of coming back by itself
-  const [isResuming, setIsResuming] = useState(() => {
-    const stored = readStoredSession();
-    return stored !== null && !stored.left;
-  });
+  const [isResuming, setIsResuming] = useState(() => readSessionToResume() !== null);
   const [room, setRoomSnapshot] = useState<OnlineRoomSnapshot | null>(null);
   /** End of the running turn clock in this device's time; null without a clock. */
   const [turnDeadlineAt, setTurnDeadlineAt] = useState<number | null>(null);
@@ -314,8 +322,13 @@ export function useMultiplayerGame(serverUrl?: string) {
       started: data.room.started,
     };
     seatRef.current = seat;
-    writeStoredSession(seat);
-    setSavedSession(seat);
+    if (data.gameState?.phase === 'GAME_OVER') {
+      forgetSession(local(), seat.roomCode, Date.now());
+      setSavedSession(readStoredSession());
+    } else {
+      writeStoredSession(seat);
+      setSavedSession(seat);
+    }
     setRoom(data.room);
     setPlayerId(data.playerId);
     setSessionToken(data.sessionToken);
@@ -475,6 +488,8 @@ export function useMultiplayerGame(serverUrl?: string) {
       // Cancelled while the library was being downloaded
       if (pendingRef.current !== attempt) return;
       const socket = io(resolvedUrl, {
+        // Tells the server what this version can draw (see core/onlineProtocol.ts)
+        auth: { protocol: ONLINE_PROTOCOL },
         transports: ['websocket', 'polling'],
         // A network that blocks WebSocket still gets through with long polling
         tryAllTransports: true,
@@ -513,7 +528,29 @@ export function useMultiplayerGame(serverUrl?: string) {
         if (reason === 'io server disconnect') socket.connect();
       });
       socket.on('roomUpdated', (snapshot: OnlineRoomSnapshot) => setRoom(snapshot));
-      socket.on('gameState', (nextState: GameState) => setGameState(nextState));
+      socket.on('gameState', (nextState: GameState) => {
+        setGameState(nextState);
+        // A finished match is not one to come back to: the next opening goes to the menu
+        const seat = seatRef.current;
+        if (nextState.phase === 'GAME_OVER' && seat) {
+          forgetSession(local(), seat.roomCode, Date.now());
+          setSavedSession(readStoredSession());
+        }
+      });
+      socket.on('sessionReplaced', (event: { readonly code: string }) => {
+        if (socketRef.current !== socket || seatRef.current?.roomCode !== event.code) return;
+        // Another tab or device took the seat: this one steps aside and does not take it back
+        // by itself on its next connection. The saved seat stays for «Volver a la partida».
+        seatRef.current = null;
+        setSavedSession(readStoredSession());
+        setRoom(null);
+        setPlayerId(null);
+        setSessionToken(null);
+        setGameState(null);
+        setReactions([]);
+        setIsResuming(false);
+        setError(SESSION_REPLACED_MESSAGE);
+      });
       socket.on('reaction', ({ playerId: senderId, reactionId }: ReactionEvent) => {
         // A newer server could send one this version does not know
         if (getReactionText(reactionId) === null) return;
@@ -588,8 +625,7 @@ export function useMultiplayerGame(serverUrl?: string) {
     [ensureSocket],
   );
 
-  const resumeSavedSession = useCallback(async () => {
-    const stored = readStoredSession();
+  const resumeSession = useCallback(async (stored: StoredSession | null) => {
     if (!stored) return;
     seatRef.current = { ...stored, left: false };
     setIsResuming(true);
@@ -602,11 +638,13 @@ export function useMultiplayerGame(serverUrl?: string) {
     }
   }, [claimSeat, ensureSocket]);
 
+  const resumeSavedSession = useCallback(() => resumeSession(readStoredSession()), [resumeSession]);
+
   // A reload drops the socket but not the seat: go straight back to the active room
   useEffect(() => {
-    if (readStoredSession()?.left !== true) resumeSavedSession().catch(() => {});
+    resumeSession(readSessionToResume()).catch(() => {});
     return disconnect;
-  }, [disconnect, resumeSavedSession]);
+  }, [disconnect, resumeSession]);
 
   const createRoom = useCallback(
     async (

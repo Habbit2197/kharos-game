@@ -90,8 +90,18 @@ export class RoomError extends Error {
 }
 
 /** What `joinRoom` answers; `returned` is set when a person came back to a started match. */
+/** The seat a socket gave up to sit somewhere else, for index.ts to tell that room. */
+export interface LeftSeat {
+  readonly code: string;
+  /** Null when the room closed with it (a lobby left without people). */
+  readonly room: RoomSnapshot | null;
+}
+
 export interface JoinResult extends SessionJoinPayload {
   readonly returned?: PlayerReturnedEvent;
+  /** The other connection that held this seat until now (another tab or device). */
+  readonly replacedSocketId?: string;
+  readonly left?: LeftSeat;
 }
 
 interface InternalRoomPlayer {
@@ -382,7 +392,8 @@ export class RoomManager {
     requestedSeats: SeatCount = 4,
     captainId: CaptainId = CAPTAIN_ORDER[0],
     options: Partial<GameOptions> = DEFAULT_GAME_OPTIONS,
-  ): SessionJoinPayload {
+  ): JoinResult {
+    const left = this.releaseOtherSeat(socketId, '', null);
     const maxPlayers = normalizeSeatCount(requestedSeats);
     const code = this.generateUniqueRoomCode();
     const hostPreset = SEAT_PRESETS[0];
@@ -423,6 +434,7 @@ export class RoomManager {
       sessionToken: hostPlayer.sessionToken,
       reconnected: false,
       gameState: null,
+      ...(left ? { left } : {}),
     };
   }
 
@@ -436,8 +448,9 @@ export class RoomManager {
 
   /** Binds a socket to an existing seat: a reconnection with the token or a claimed seat. */
   private seatSocket(room: InternalRoom, seat: InternalRoomPlayer, socketId: string): JoinResult {
-    if (seat.socketId && seat.socketId !== socketId) {
-      this.socketToPlayer.delete(seat.socketId);
+    const replacedSocketId = seat.socketId && seat.socketId !== socketId ? seat.socketId : null;
+    if (replacedSocketId) {
+      this.socketToPlayer.delete(replacedSocketId);
     }
     const wasPaused = !hasConnectedPerson(room);
     const wasAway = !seat.connected;
@@ -459,7 +472,26 @@ export class RoomManager {
       ...(wasAway && room.gameState !== null
         ? { returned: { playerId: seat.id, name: seat.name } }
         : {}),
+      ...(replacedSocketId ? { replacedSocketId } : {}),
     };
+  }
+
+  /**
+   * A socket sits in one seat only. Before it takes another one (in this room or in another),
+   * it leaves the one it had, as with «Salir»: otherwise that seat would stay connected to
+   * nobody, and a table waiting on it would never move again.
+   */
+  private releaseOtherSeat(socketId: string, roomCode: string, playerId: string | null): LeftSeat | undefined {
+    const bound = this.socketToPlayer.get(socketId);
+    if (!bound || (bound.roomCode === roomCode && bound.playerId === playerId)) {
+      return undefined;
+    }
+    return { code: bound.roomCode, room: this.leaveRoom(socketId) };
+  }
+
+  private takeSeat(room: InternalRoom, seat: InternalRoomPlayer, socketId: string): JoinResult {
+    const left = this.releaseOtherSeat(socketId, room.code, seat.id);
+    return { ...this.seatSocket(room, seat, socketId), ...(left ? { left } : {}) };
   }
 
   public joinRoom(
@@ -475,11 +507,18 @@ export class RoomManager {
       throw new Error(`No existe ninguna sala con el código ${code}.`);
     }
 
+    // Joining again the lobby where this socket already sits changes nothing
+    const bound = this.socketToPlayer.get(socketId);
+    const boundSeat = bound?.roomCode === code ? room.players.find((p) => p.id === bound.playerId) : undefined;
+    if (boundSeat && room.gameState === null) {
+      return this.seatSocket(room, boundSeat, socketId);
+    }
+
     // Reconnection path via sessionToken (even if game already started)
     if (sessionToken) {
       const existing = room.players.find((p) => p.sessionToken === sessionToken);
       if (existing) {
-        return this.seatSocket(room, existing, socketId);
+        return this.takeSeat(room, existing, socketId);
       }
     }
 
@@ -509,13 +548,14 @@ export class RoomManager {
       }
       // Whoever held the old token can no longer take the seat behind this person's back
       seat.sessionToken = randomUUID();
-      return this.seatSocket(room, seat, socketId);
+      return this.takeSeat(room, seat, socketId);
     }
 
     if (room.players.length >= room.maxPlayers) {
       throw new Error('La sala ya está completa.');
     }
 
+    const left = this.releaseOtherSeat(socketId, room.code, null);
     const nextIndex = findFreeSeat(room);
     const preset = SEAT_PRESETS[nextIndex];
     const newPlayer: InternalRoomPlayer = {
@@ -543,6 +583,7 @@ export class RoomManager {
       sessionToken: newPlayer.sessionToken,
       reconnected: false,
       gameState: null,
+      ...(left ? { left } : {}),
     };
   }
 

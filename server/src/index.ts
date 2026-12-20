@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import cors from 'cors';
 import express from 'express';
 import { Server } from 'socket.io';
+import type { Socket } from 'socket.io';
 import type { CaptainId } from '../../app/src/core/captains.ts';
 import type { GameOptions, SeatCount } from '../../app/src/core/gameOptions.ts';
 import type { BotLevel } from '../../app/src/core/types.ts';
@@ -14,8 +15,10 @@ import type {
   SendReactionPayload,
   SessionJoinPayload,
 } from './protocol.ts';
+import { adaptStateForProtocol, readClientProtocol } from '../../app/src/core/onlineProtocol.ts';
+import type { GameState } from '../../app/src/core/types.ts';
 import { RoomError, RoomManager } from './roomManager.ts';
-import type { GameUpdate } from './roomManager.ts';
+import type { GameUpdate, JoinResult } from './roomManager.ts';
 
 // Render (and most hosts) give the port in PORT and need the server reachable from outside
 const PORT = Number(process.env.PORT ?? 3001);
@@ -61,10 +64,35 @@ const roomManager = new RoomManager();
 /** One pending timer per room: the next bot move or the end of the turn clock. */
 const automationTimers = new Map<string, NodeJS.Timeout>();
 
+/** What each socket declared it understands: older clients get a state they can draw. */
+const protocolBySocketId = new Map<string, number>();
+
+function stateFor(socketId: string, state: GameState): GameState {
+  return adaptStateForProtocol(state, protocolBySocketId.get(socketId) ?? 1);
+}
+
 function broadcastGame({ snapshot, stateBySocketId }: GameUpdate): void {
   io.to(snapshot.code).emit('roomUpdated', snapshot);
   for (const [targetSocketId, filteredState] of stateBySocketId) {
-    io.to(targetSocketId).emit('gameState', filteredState);
+    io.to(targetSocketId).emit('gameState', stateFor(targetSocketId, filteredState));
+  }
+}
+
+/**
+ * After a socket sits down: the room it left hears about it, and the other tab or device
+ * that held this seat steps aside instead of staying in the room without a seat.
+ */
+function settleSeatChange(socket: Socket, code: string, { left, replacedSocketId }: JoinResult): void {
+  if (left && left.code !== code) {
+    socket.leave(left.code);
+    if (left.room) {
+      io.to(left.room.code).emit('roomUpdated', left.room);
+      scheduleAutomation(left.room.code);
+    }
+  }
+  if (replacedSocketId) {
+    io.to(replacedSocketId).emit('sessionReplaced', { code });
+    io.in(replacedSocketId).socketsLeave(code);
   }
 }
 
@@ -94,6 +122,8 @@ function scheduleAutomation(roomCode: string): void {
 }
 
 io.on('connection', (socket) => {
+  protocolBySocketId.set(socket.id, readClientProtocol(socket.handshake.auth));
+
   socket.on(
     'createRoom',
     (
@@ -106,14 +136,16 @@ io.on('connection', (socket) => {
       ack?: (res: RoomCallbackResult<SessionJoinPayload>) => void,
     ) => {
       try {
-        const result = roomManager.createRoom(
+        const joined = roomManager.createRoom(
           socket.id,
           payload.playerName,
           payload.maxPlayers ?? 4,
           payload.captainId,
           payload.options,
         );
+        const { left: _left, replacedSocketId: _replaced, returned: _returned, ...result } = joined;
         socket.join(result.room.code);
+        settleSeatChange(socket, result.room.code, joined);
         io.to(result.room.code).emit('roomUpdated', result.room);
         ack?.({ ok: true, data: result });
       } catch (err) {
@@ -292,14 +324,20 @@ io.on('connection', (socket) => {
     'joinRoom',
     (payload: JoinRoomPayload, ack?: (res: RoomCallbackResult<SessionJoinPayload>) => void) => {
       try {
-        const { returned, ...result } = roomManager.joinRoom(
+        const joined = roomManager.joinRoom(
           socket.id,
           payload.code,
           payload.playerName,
           payload.sessionToken,
           typeof payload.claimPlayerId === 'string' ? payload.claimPlayerId : undefined,
         );
+        const { returned, left: _left, replacedSocketId: _replaced, ...joinedData } = joined;
+        const result = {
+          ...joinedData,
+          gameState: joinedData.gameState && stateFor(socket.id, joinedData.gameState),
+        };
         socket.join(result.room.code);
+        settleSeatChange(socket, result.room.code, joined);
         io.to(result.room.code).emit('roomUpdated', result.room);
         if (returned) {
           // «Pablo ha vuelto»: the others hear it, not the one who came back
@@ -408,6 +446,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
+    protocolBySocketId.delete(socket.id);
     const snapshot = roomManager.disconnectSocket(socket.id);
     if (snapshot) {
       io.to(snapshot.code).emit('roomUpdated', snapshot);

@@ -246,6 +246,7 @@ export const MESSAGES: readonly (readonly [es: string, en: string])[] = [
   ['No se pudo conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.', 'Could not connect to the server. Check your connection and try again.'],
   ['No se pudo conectar. Comprueba tu conexión a internet.', 'Could not connect. Check your internet connection.'],
   ['El servidor no responde. Inténtalo de nuevo.', 'The server is not responding. Try again.'],
+  ['Has abierto esta partida en otra pestaña o dispositivo. Para seguir aquí, pulsa «Volver a la partida».', 'You opened this match in another tab or device. To keep playing here, press “Back to match”.'],
   ['No se pudo entrar en la sala.', 'The room could not be joined.'],
   ['No se pudo cambiar de Capitán.', 'The Captain could not be changed.'],
   ['No se pudo cambiar de equipo.', 'The team could not be changed.'],

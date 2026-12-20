@@ -304,3 +304,33 @@ describe('real server over socket.io', () => {
     for (const socket of [host, reloaded, luciaNew, stranger]) socket.disconnect();
   }, 20_000);
 });
+
+describe('one connection per seat', () => {
+  it('tells the other tab that held the seat to step aside', async () => {
+    const host = await connect();
+    const created = await emit<SessionJoinPayload>(host, 'createRoom', { playerName: 'Elena', maxPlayers: 2 });
+    const { code } = created.room;
+    const firstTab = await connect();
+    const session = await emit<SessionJoinPayload>(firstTab, 'joinRoom', { code, playerName: 'Pablo' });
+    await emit(firstTab, 'setReady', { ready: true });
+    const started = nextEvent<GameState>(firstTab, 'gameState');
+    await emit(host, 'startGame');
+    await started;
+
+    // A second tab of the same device opens the match with the saved token
+    const replaced = nextEvent<{ readonly code: string }>(firstTab, 'sessionReplaced');
+    const secondTab = await connect();
+    const taken = await emit<SessionJoinPayload>(secondTab, 'joinRoom', {
+      code,
+      playerName: 'Pablo',
+      sessionToken: session.sessionToken,
+    });
+    expect(taken.playerId).toBe(session.playerId);
+    expect(taken.gameState?.players.map((p) => p.id)).toContain(session.playerId);
+    expect(await replaced).toEqual({ code });
+    // The first tab no longer acts for the seat
+    await expect(emit(firstTab, 'gameAction', { type: 'end_turn' })).rejects.toThrow();
+
+    for (const socket of [host, firstTab, secondTab]) socket.disconnect();
+  }, 20_000);
+});

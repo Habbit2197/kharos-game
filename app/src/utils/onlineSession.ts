@@ -83,6 +83,20 @@ export function findSessionForRoom(
   return readSessions(store, now)[roomCode.trim().toUpperCase()] ?? null;
 }
 
+/**
+ * The seat to go back to when the app opens. With an invitation, only a seat in that room:
+ * the link says where the player wants to be. Without one, the latest seat not left on purpose.
+ */
+export function pickSessionToResume(
+  store: SessionStore | null,
+  now: number,
+  inviteCode: string | null,
+): StoredSession | null {
+  if (inviteCode !== null) return findSessionForRoom(store, inviteCode, now);
+  const latest = readLatestSession(store, now);
+  return latest && !latest.left ? latest : null;
+}
+
 /** Saves (or refreshes) the seat of a room; expired ones are dropped on the way. */
 export function saveSession(store: SessionStore | null, session: StoredSession): void {
   const sessions = readSessions(store, session.savedAt);

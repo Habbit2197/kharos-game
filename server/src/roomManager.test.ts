@@ -1439,3 +1439,74 @@ describe('maneuver cards online', () => {
     },
   );
 });
+
+describe('one seat per connection', () => {
+  /** Host Elena (p1, on the first turn), Mateo (p2) and Lucía (p3), started without a turn limit. */
+  function startedRoom(seed: number) {
+    const timed = createTimedManager(seed);
+    const { manager } = timed;
+    const host = manager.createRoom('sock-1', 'Elena', 3);
+    const { code } = host.room;
+    const mateo = manager.joinRoom('sock-2', code, 'Mateo');
+    const lucia = manager.joinRoom('sock-3', code, 'Lucía');
+    manager.setReady(code, 'p2', true);
+    manager.setReady(code, 'p3', true);
+    manager.startGame(code, 'p1');
+    return { ...timed, code, host, mateo, lucia };
+  }
+
+  it('gives up the first seat when the same connection claims a second one', () => {
+    const { manager, code, runNext } = startedRoom(61);
+    manager.disconnectSocket('sock-1');
+    manager.disconnectSocket('sock-3');
+    manager.joinRoom('sock-9', code, 'Elena', undefined, 'p1');
+    const second = manager.joinRoom('sock-9', code, 'Lucía', undefined, 'p3');
+
+    expect(second.playerId).toBe('p3');
+    expect(second.left?.code).toBe(code);
+    const host = second.room.players.find((p) => p.id === 'p1');
+    // Without this, p1 stayed «connected» to nobody and the table waited on it forever
+    expect(host?.connected).toBe(false);
+    expect(manager.getSocketBinding('sock-9')).toEqual({ roomCode: code, playerId: 'p3' });
+    manager.disconnectSocket('sock-9');
+    // Mateo is still here, so the clock plays for the absent host instead of freezing
+    expect(manager.getAutomationDelay(code)).not.toBeNull();
+    expect(runNext(code)).not.toBeNull();
+    // And the host's seat can be claimed back
+    expect(manager.joinRoom('sock-10', code, 'Elena', undefined, 'p1').playerId).toBe('p1');
+  });
+
+  it('leaves the seat of another room before sitting in a new one', () => {
+    const { manager, code } = startedRoom(62);
+    const other = manager.createRoom('sock-20', 'Nora', 3).room.code;
+    const moved = manager.joinRoom('sock-2', other, 'Mateo');
+
+    expect(moved.left?.code).toBe(code);
+    expect(moved.left?.room?.players.find((p) => p.id === 'p2')?.connected).toBe(false);
+    expect(manager.getSocketBinding('sock-2')).toEqual({ roomCode: other, playerId: moved.playerId });
+    // Creating a room from a seated connection does the same
+    const created = manager.createRoom('sock-3', 'Lucía', 3);
+    expect(created.left?.code).toBe(code);
+    expect(manager.getRoomSnapshot(code)?.players.filter((p) => p.connected).map((p) => p.id)).toEqual(['p1']);
+  });
+
+  it('does nothing new when a connection joins again the lobby where it sits', () => {
+    const { manager } = createTimedManager(63);
+    const { code } = manager.createRoom('sock-1', 'Elena', 3).room;
+    manager.joinRoom('sock-2', code, 'Mateo');
+    const again = manager.joinRoom('sock-2', code, 'Mateo');
+    expect(again.playerId).toBe('p2');
+    expect(again.left).toBeUndefined();
+    expect(again.room.players).toHaveLength(2);
+  });
+
+  it('names the other tab that held the seat when the token is used again', () => {
+    const { manager, code, mateo } = startedRoom(64);
+    const takeover = manager.joinRoom('sock-22', code, 'Mateo', mateo.sessionToken);
+    expect(takeover.replacedSocketId).toBe('sock-2');
+    expect(manager.getSocketBinding('sock-2')).toBeNull();
+    // A plain reconnection after the link dropped has nobody to replace
+    manager.disconnectSocket('sock-22');
+    expect(manager.joinRoom('sock-23', code, 'Mateo', mateo.sessionToken).replacedSocketId).toBeUndefined();
+  });
+});

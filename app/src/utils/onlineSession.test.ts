@@ -4,6 +4,7 @@ import {
   forgetSession,
   LEGACY_SESSION_KEY,
   migrateLegacySession,
+  pickSessionToResume,
   readLatestSession,
   readSessions,
   saveSession,
@@ -74,5 +75,25 @@ describe('online sessions on this device', () => {
   it('works without storage at all', () => {
     expect(readLatestSession(null, 0)).toBeNull();
     expect(() => saveSession(null, seat('ABCD', 0))).not.toThrow();
+  });
+
+  it('opens the room of an invitation, never the latest seat of another room', () => {
+    const store = memoryStore();
+    saveSession(store, seat('ABCD', 1_000, { started: true }));
+    saveSession(store, seat('WXYZ', 2_000, { started: true }));
+    // Without an invitation: the latest seat
+    expect(pickSessionToResume(store, 3_000, null)?.roomCode).toBe('WXYZ');
+    // An invitation to a room with a saved seat: that seat
+    expect(pickSessionToResume(store, 3_000, 'ABCD')?.roomCode).toBe('ABCD');
+    // An invitation to a new room: nothing to resume, the invitation goes first
+    expect(pickSessionToResume(store, 3_000, 'QRST')).toBeNull();
+  });
+
+  it('does not come back by itself to a seat left on purpose, unless the invitation asks for it', () => {
+    const store = memoryStore();
+    saveSession(store, seat('ABCD', 1_000, { started: true, left: true }));
+    expect(pickSessionToResume(store, 2_000, null)).toBeNull();
+    expect(pickSessionToResume(store, 2_000, 'ABCD')?.roomCode).toBe('ABCD');
+    expect(pickSessionToResume(store, 1_000 + SESSION_TTL_MS, 'ABCD')).toBeNull();
   });
 });
